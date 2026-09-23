@@ -43,6 +43,9 @@ public class AppDbContext : DbContext
     public DbSet<InventoryType> InventoryTypes => Set<InventoryType>();
     public DbSet<InventoryLevelType> InventoryLevelTypes => Set<InventoryLevelType>();
     public DbSet<Inventory> Inventories => Set<Inventory>();
+    public DbSet<Province> Provinces => Set<Province>();
+    public DbSet<District> Districts => Set<District>();
+    public DbSet<Agent> Agents => Set<Agent>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -191,6 +194,20 @@ public class AppDbContext : DbContext
             e.HasOne(x => x.Parent).WithMany().HasForeignKey(x => x.ParentId);
             e.HasOne(x => x.LevelType).WithMany().HasForeignKey(x => x.LevelTypeId);
             e.HasOne(x => x.Type).WithMany().HasForeignKey(x => x.TypeId);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<Province>(e => { e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique(); e.HasQueryFilter(x => x.OrgId == _orgId); });
+        b.Entity<District>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.ProvinceId, x.Code }).IsUnique();   // mã huyện duy nhất trong tỉnh
+            e.HasOne(x => x.Province).WithMany().HasForeignKey(x => x.ProvinceId);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<Agent>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique();       // mã đại lý uỷ quyền duy nhất theo tenant
+            e.HasOne(x => x.Province).WithMany().HasForeignKey(x => x.ProvinceId);
+            e.HasOne(x => x.District).WithMany().HasForeignKey(x => x.DistrictId);
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
     }

@@ -551,6 +551,65 @@ public class InventoryLevelType : IOrgOwned
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
+// Tỉnh/Thành (master) — port từ Mst_Province của InBrand.
+// Đơn vị hành chính cấp tỉnh; là gốc của cây địa lý Tỉnh → Huyện → Đại lý uỷ quyền.
+// Luật (theo MstProvinceManager.MstProvinceCheckDB + Add/Update/Remove):
+//  - ProvinceCode bắt buộc + duy nhất theo tenant (Add: Flag.No → mã phải CHƯA tồn tại;
+//    Update/Remove: Flag.Yes → mã phải TỒN TẠI);
+//  - ProvinceName bắt buộc; cờ hoạt động FlagActive.
+public class Province : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";              // ProvinceCode — mã tỉnh (duy nhất theo tenant)
+    public string Name { get; set; } = "";              // ProvinceName — tên tỉnh
+    public bool Active { get; set; } = true;             // FlagActive
+    public string? Remark { get; set; }                   // Remark — ghi chú
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+// Quận/Huyện (master) — port từ Mst_District của InBrand.
+// Đơn vị hành chính cấp huyện, thuộc 1 tỉnh (khoá ghép ProvinceCode + DistrictCode).
+// Luật (theo MstDistrictManager.MstDistrictCheckDB + Add/Update/Remove):
+//  - cặp (ProvinceCode, DistrictCode) bắt buộc + duy nhất theo tenant (Add: Flag.No → phải CHƯA tồn tại;
+//    Update/Remove: Flag.Yes → phải TỒN TẠI);
+//  - DistrictName bắt buộc; cờ hoạt động FlagActive.
+public class District : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public int ProvinceId { get; set; }                   // ProvinceCode — tỉnh chứa huyện
+    public Province? Province { get; set; }
+    public string Code { get; set; } = "";              // DistrictCode — mã huyện (duy nhất trong tỉnh)
+    public string Name { get; set; } = "";              // DistrictName — tên huyện
+    public bool Active { get; set; } = true;             // FlagActive
+    public string? Remark { get; set; }                   // Remark — ghi chú
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+// Đại lý uỷ quyền (master) — port từ Mst_Agent của InBrand.
+// Đại lý uỷ quyền theo địa bàn hành chính (thuộc 1 huyện của 1 tỉnh).
+// Luật (theo MstAgentManager.MstAgentCheckDB + MstAgentAddX/Update/Remove):
+//  - AgentCode bắt buộc + duy nhất theo tenant (Add: Flag.No → mã phải CHƯA tồn tại;
+//    Update/Remove: Flag.Yes → mã phải TỒN TẠI);
+//  - AgentName bắt buộc;
+//  - cặp (ProvinceCode, DistrictCode) bắt buộc, phải TỒN TẠI & ĐANG HOẠT ĐỘNG;
+//  - khi tạo: FlagActive=Active.
+public class Agent : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";              // AgentCode — mã đại lý uỷ quyền (duy nhất theo tenant)
+    public string Name { get; set; } = "";              // AgentName — tên đại lý uỷ quyền
+    public int ProvinceId { get; set; }                   // ProvinceCode — tỉnh
+    public Province? Province { get; set; }
+    public int DistrictId { get; set; }                   // DistrictCode — huyện
+    public District? District { get; set; }
+    public string? Address { get; set; }                  // AgentAddress — địa chỉ
+    public bool Active { get; set; } = true;             // FlagActive
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
 // Kho hàng (master) — port từ Mst_Inventory của InBrand.
 // Kho là điểm lưu trữ hàng hoá; có phân cấp cha–con (InvCodeParent) và gắn loại kho + cấp kho.
 // Luật (theo MstInventoryManager.MstInventoryCheckDB + Add/Update/Remove):

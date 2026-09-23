@@ -35,6 +35,7 @@ builder.Services.AddScoped<IBomService, BomService>();
 builder.Services.AddScoped<IDealerService, DealerService>();
 builder.Services.AddScoped<ITraceTemplateService, TraceTemplateService>();
 builder.Services.AddScoped<IInventoryService, InventoryService>();
+builder.Services.AddScoped<IAgentService, AgentService>();
 builder.Services.AddFleetObs();
 builder.Services.AddControllersWithViews();
 
@@ -787,6 +788,97 @@ app.MapDelete("/api/inventories/{id:int}", async (int id, IInventoryService svc)
     return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
 });
 
+// Danh mục địa lý & Đại lý uỷ quyền — port từ Mst_Province / Mst_District / Mst_Agent của InBrand.
+// Cây địa lý: Tỉnh → Huyện → Đại lý uỷ quyền.
+// Tỉnh/Thành (Mst_Province).
+app.MapGet("/api/provinces", async (string? q, bool? active, IAgentService svc) =>
+    Results.Ok((await svc.ListProvincesAsync(q, active)).Select(v => new
+    {
+        v.Province.Id, v.Province.Code, v.Province.Name, v.Province.Active, v.Province.Remark,
+        v.DistrictCount, v.AgentCount
+    })));
+
+app.MapPost("/api/provinces", async (ProvinceReq r, IAgentService svc) =>
+{
+    var (ok, msg, id) = await svc.CreateProvinceAsync(r.Code ?? "", r.Name ?? "", r.Remark, r.Active);
+    return ok ? Results.Ok(new { id }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapPut("/api/provinces/{id:int}", async (int id, ProvinceReq r, IAgentService svc) =>
+{
+    var (ok, msg) = await svc.UpdateProvinceAsync(id, r.Name ?? "", r.Remark, r.Active);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapDelete("/api/provinces/{id:int}", async (int id, IAgentService svc) =>
+{
+    var (ok, msg) = await svc.DeleteProvinceAsync(id);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
+// Quận/Huyện (Mst_District) — thuộc 1 tỉnh; mã huyện duy nhất trong tỉnh.
+app.MapGet("/api/districts", async (int? provinceId, string? q, bool? active, IAgentService svc) =>
+    Results.Ok((await svc.ListDistrictsAsync(provinceId, q, active)).Select(v => new
+    {
+        v.District.Id, v.District.ProvinceId, provinceName = v.ProvinceName, v.District.Code,
+        v.District.Name, v.District.Active, v.District.Remark, v.AgentCount
+    })));
+
+app.MapPost("/api/districts", async (DistrictReq r, IAgentService svc) =>
+{
+    var (ok, msg, id) = await svc.CreateDistrictAsync(r.ProvinceId, r.Code ?? "", r.Name ?? "", r.Remark, r.Active);
+    return ok ? Results.Ok(new { id }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapPut("/api/districts/{id:int}", async (int id, DistrictReq r, IAgentService svc) =>
+{
+    var (ok, msg) = await svc.UpdateDistrictAsync(id, r.Name ?? "", r.Remark, r.Active);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapDelete("/api/districts/{id:int}", async (int id, IAgentService svc) =>
+{
+    var (ok, msg) = await svc.DeleteDistrictAsync(id);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
+// Đại lý uỷ quyền (Mst_Agent) — thuộc 1 huyện của 1 tỉnh; tỉnh & huyện phải tồn tại & đang hoạt động.
+app.MapGet("/api/agents", async (string? q, bool? active, IAgentService svc) =>
+    Results.Ok((await svc.ListAgentsAsync(q, active)).Select(v => new
+    {
+        v.Agent.Id, v.Agent.Code, v.Agent.Name, v.Agent.ProvinceId, provinceName = v.ProvinceName,
+        v.Agent.DistrictId, districtName = v.DistrictName, v.Agent.Address, v.Agent.Active
+    })));
+
+app.MapGet("/api/agents/{id:int}", async (int id, IAgentService svc) =>
+{
+    var v = await svc.GetAgentAsync(id);
+    if (v == null) return Results.NotFound(new { error = "Không tìm thấy đại lý uỷ quyền." });
+    return Results.Ok(new
+    {
+        v.Agent.Id, v.Agent.Code, v.Agent.Name, v.Agent.ProvinceId, provinceName = v.ProvinceName,
+        v.Agent.DistrictId, districtName = v.DistrictName, v.Agent.Address, v.Agent.Active
+    });
+});
+
+app.MapPost("/api/agents", async (AgentReq r, IAgentService svc) =>
+{
+    var (ok, msg, id) = await svc.CreateAgentAsync(r.Code ?? "", r.Name ?? "", r.ProvinceId, r.DistrictId, r.Address, r.Active);
+    return ok ? Results.Ok(new { id }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapPut("/api/agents/{id:int}", async (int id, AgentReq r, IAgentService svc) =>
+{
+    var (ok, msg) = await svc.UpdateAgentAsync(id, r.Name ?? "", r.Address, r.Active);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapDelete("/api/agents/{id:int}", async (int id, IAgentService svc) =>
+{
+    var (ok, msg) = await svc.DeleteAgentAsync(id);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
     if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
@@ -904,3 +996,6 @@ record TraceTemplateReq(string? Code, string? Name, string? Remark, List<TraceCt
 record InventoryTypeReq(string? Code, string? Name, bool Active = true);
 record InventoryLevelTypeReq(string? Code, string? Name, bool Active = true);
 record InventoryReq(string? Code, string? Name, int? ParentId, int? TypeId, int? LevelTypeId, string? Address, string? ContactName, string? ContactPhone, string? ContactEmail, string? Remark, bool Active = true);
+record ProvinceReq(string? Code, string? Name, string? Remark, bool Active = true);
+record DistrictReq(int ProvinceId, string? Code, string? Name, string? Remark, bool Active = true);
+record AgentReq(string? Code, string? Name, int ProvinceId, int DistrictId, string? Address, bool Active = true);

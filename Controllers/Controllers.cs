@@ -783,6 +783,82 @@ public class InventoryController(IInventoryService svc) : Controller
     }
 }
 
+public class AgentController(IAgentService svc) : Controller
+{
+    // Danh mục địa lý & Đại lý uỷ quyền — port từ Mst_Province / Mst_District / Mst_Agent của InBrand.
+    public async Task<IActionResult> Index(string? q, bool? active, int? provinceId)
+    {
+        ViewBag.Q = q; ViewBag.Active = active; ViewBag.ProvinceId = provinceId;
+        ViewBag.Provinces = await svc.ListProvincesAsync(null, null);
+        ViewBag.Districts = await svc.ListDistrictsAsync(null, null, null);
+        return View(await svc.ListAgentsAsync(q, active));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Create(string code, string name, int provinceId, int districtId, string? address, bool active = true)
+    {
+        var (ok, msg, _) = await svc.CreateAgentAsync(code, name, provinceId, districtId, address, active);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Update(int id, string name, string? address, bool active)
+    {
+        var (ok, msg) = await svc.UpdateAgentAsync(id, name, address, active);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Toggle(int id, bool active)
+    {
+        var (ok, msg) = await svc.SetAgentActiveAsync(id, active);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Delete(int id)
+    {
+        var (ok, msg) = await svc.DeleteAgentAsync(id);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateProvince(string code, string name, string? remark, bool active = true)
+    {
+        var (ok, msg, _) = await svc.CreateProvinceAsync(code, name, remark, active);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteProvince(int id)
+    {
+        var (ok, msg) = await svc.DeleteProvinceAsync(id);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateDistrict(int provinceId, string code, string name, string? remark, bool active = true)
+    {
+        var (ok, msg, _) = await svc.CreateDistrictAsync(provinceId, code, name, remark, active);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteDistrict(int id)
+    {
+        var (ok, msg) = await svc.DeleteDistrictAsync(id);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+}
+
 public class TraceTemplateController(ITraceTemplateService svc) : Controller
 {
     // Mẫu truy xuất (TemplateNWType) — port từ Mst_TemplateNWType / TplNWT_Mst_CTE / TplNWT_Mst_KDE / TplNWT_CTE_KDE của InBrand.

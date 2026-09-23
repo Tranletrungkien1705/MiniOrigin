@@ -209,6 +209,22 @@ public static class Seeder
                 new Inventory { Code = "KHO-HCM-Q1", Name = "Kho vùng Quận 1", ParentId = invRoot.Id, TypeId = itTP.Id, LevelTypeId = ilVung.Id, Active = true },
                 new Inventory { Code = "KHO-HN", Name = "Kho tổng Hà Nội", TypeId = itNL.Id, LevelTypeId = ilTong.Id, Active = true });
             await db.SaveChangesAsync();
+
+            // Danh mục địa lý & Đại lý uỷ quyền demo — port từ Mst_Province / Mst_District / Mst_Agent của InBrand.
+            var pvHCM = new Province { Code = "HCM", Name = "TP. Hồ Chí Minh", Active = true };
+            var pvHN = new Province { Code = "HN", Name = "Hà Nội", Active = true };
+            db.Provinces.AddRange(pvHCM, pvHN); await db.SaveChangesAsync();
+
+            var dsQ1 = new District { ProvinceId = pvHCM.Id, Code = "Q1", Name = "Quận 1", Active = true };
+            var dsQ7 = new District { ProvinceId = pvHCM.Id, Code = "Q7", Name = "Quận 7", Active = true };
+            var dsHK = new District { ProvinceId = pvHN.Id, Code = "HK", Name = "Hoàn Kiếm", Active = true };
+            db.Districts.AddRange(dsQ1, dsQ7, dsHK); await db.SaveChangesAsync();
+
+            db.Agents.AddRange(
+                new Agent { Code = "AG-HCM-Q1", Name = "Đại lý uỷ quyền Quận 1", ProvinceId = pvHCM.Id, DistrictId = dsQ1.Id, Address = "12 Lê Lợi, Quận 1", Active = true },
+                new Agent { Code = "AG-HCM-Q7", Name = "Đại lý uỷ quyền Quận 7", ProvinceId = pvHCM.Id, DistrictId = dsQ7.Id, Address = "45 Nguyễn Thị Thập, Quận 7", Active = true },
+                new Agent { Code = "AG-HN-HK", Name = "Đại lý uỷ quyền Hoàn Kiếm", ProvinceId = pvHN.Id, DistrictId = dsHK.Id, Address = "8 Đinh Tiên Hoàng, Hoàn Kiếm", Active = true });
+            await db.SaveChangesAsync();
         }
     }
 
@@ -224,7 +240,7 @@ public static class Seeder
     {
         if (!db.Database.IsNpgsql()) return;
         var def = TenantContext.DefaultOrgId;
-        var tables = new[] { "Glns", "Ctes", "Kdes", "Brands", "WarrantyTypes", "MaterialTypes", "PartTypes", "PartUnits", "Suppliers", "Products", "ProductColors", "ProductColorMaps", "Lots", "LotLinks", "Events", "ProductUnits", "VerifyBatches", "VerifyBatchItems", "Boxes", "Cans", "BoxItems", "SearchLogs", "BomTypes", "Boms", "BomLines", "DealerTypes", "Dealers", "TraceTemplates", "TraceTemplateCtes", "TraceTemplateKdes", "TraceTemplateCteKdes", "InventoryTypes", "InventoryLevelTypes", "Inventories" };
+        var tables = new[] { "Glns", "Ctes", "Kdes", "Brands", "WarrantyTypes", "MaterialTypes", "PartTypes", "PartUnits", "Suppliers", "Products", "ProductColors", "ProductColorMaps", "Lots", "LotLinks", "Events", "ProductUnits", "VerifyBatches", "VerifyBatchItems", "Boxes", "Cans", "BoxItems", "SearchLogs", "BomTypes", "Boms", "BomLines", "DealerTypes", "Dealers", "TraceTemplates", "TraceTemplateCtes", "TraceTemplateKdes", "TraceTemplateCteKdes", "InventoryTypes", "InventoryLevelTypes", "Inventories", "Provinces", "Districts", "Agents" };
         var sql = new List<string> {
             "CREATE TABLE IF NOT EXISTS miniorigin.\"Orgs\" (\"Id\" uuid PRIMARY KEY, \"Name\" text NOT NULL DEFAULT '', \"ApiKey\" text NOT NULL DEFAULT '', \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_Orgs_ApiKey\" ON miniorigin.\"Orgs\" (\"ApiKey\")" };
