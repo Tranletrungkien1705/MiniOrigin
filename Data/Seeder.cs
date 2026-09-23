@@ -225,6 +225,14 @@ public static class Seeder
                 new Agent { Code = "AG-HCM-Q7", Name = "Đại lý uỷ quyền Quận 7", ProvinceId = pvHCM.Id, DistrictId = dsQ7.Id, Address = "45 Nguyễn Thị Thập, Quận 7", Active = true },
                 new Agent { Code = "AG-HN-HK", Name = "Đại lý uỷ quyền Hoàn Kiếm", ProvinceId = pvHN.Id, DistrictId = dsHK.Id, Address = "8 Đinh Tiên Hoàng, Hoàn Kiếm", Active = true });
             await db.SaveChangesAsync();
+
+            // Danh mục Khu vực kho / Kệ hàng demo — port từ Mst_InventoryBlock của InBrand.
+            // Kệ gắn kho theo mã (ShelfCode = InvCode): KHO-HCM, KHO-HCM-Q1.
+            db.InventoryBlocks.AddRange(
+                new InventoryBlock { Code = "KV-A", ShelfCode = "KHO-HCM", Description = "Khu A — kệ gạch Granite", Length = 12, Width = 1.2, Height = 3, Remark = "Kệ tầng 1", Active = true },
+                new InventoryBlock { Code = "KV-A", ShelfCode = "KHO-HCM-Q1", Description = "Khu A — kệ vùng Quận 1", Length = 8, Width = 1, Height = 2.5, Active = true },
+                new InventoryBlock { Code = "KV-B", ShelfCode = "KHO-HCM", Description = "Khu B — kệ phụ kiện", Length = 10, Width = 1.5, Height = 3, Active = true });
+            await db.SaveChangesAsync();
         }
     }
 
@@ -240,7 +248,7 @@ public static class Seeder
     {
         if (!db.Database.IsNpgsql()) return;
         var def = TenantContext.DefaultOrgId;
-        var tables = new[] { "Glns", "Ctes", "Kdes", "Brands", "WarrantyTypes", "MaterialTypes", "PartTypes", "PartUnits", "Suppliers", "Products", "ProductColors", "ProductColorMaps", "Lots", "LotLinks", "Events", "ProductUnits", "VerifyBatches", "VerifyBatchItems", "Boxes", "Cans", "BoxItems", "SearchLogs", "BomTypes", "Boms", "BomLines", "DealerTypes", "Dealers", "TraceTemplates", "TraceTemplateCtes", "TraceTemplateKdes", "TraceTemplateCteKdes", "InventoryTypes", "InventoryLevelTypes", "Inventories", "Provinces", "Districts", "Agents" };
+        var tables = new[] { "Glns", "Ctes", "Kdes", "Brands", "WarrantyTypes", "MaterialTypes", "PartTypes", "PartUnits", "Suppliers", "Products", "ProductColors", "ProductColorMaps", "Lots", "LotLinks", "Events", "ProductUnits", "VerifyBatches", "VerifyBatchItems", "Boxes", "Cans", "BoxItems", "SearchLogs", "BomTypes", "Boms", "BomLines", "DealerTypes", "Dealers", "TraceTemplates", "TraceTemplateCtes", "TraceTemplateKdes", "TraceTemplateCteKdes", "InventoryTypes", "InventoryLevelTypes", "Inventories", "Provinces", "Districts", "Agents", "InventoryBlocks" };
         var sql = new List<string> {
             "CREATE TABLE IF NOT EXISTS miniorigin.\"Orgs\" (\"Id\" uuid PRIMARY KEY, \"Name\" text NOT NULL DEFAULT '', \"ApiKey\" text NOT NULL DEFAULT '', \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_Orgs_ApiKey\" ON miniorigin.\"Orgs\" (\"ApiKey\")" };

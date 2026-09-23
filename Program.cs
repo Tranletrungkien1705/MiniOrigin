@@ -37,6 +37,7 @@ builder.Services.AddScoped<ITraceTemplateService, TraceTemplateService>();
 builder.Services.AddScoped<IInventoryService, InventoryService>();
 builder.Services.AddScoped<IAgentService, AgentService>();
 builder.Services.AddScoped<IFarmService, FarmService>();
+builder.Services.AddScoped<IInventoryBlockService, InventoryBlockService>();
 builder.Services.AddFleetObs();
 builder.Services.AddControllersWithViews();
 
@@ -912,6 +913,45 @@ app.MapDelete("/api/farms/{id:int}", async (int id, IFarmService svc) =>
     return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
 });
 
+// Danh mục Khu vực kho / Kệ hàng (master) — port từ Mst_InventoryBlock của InBrand.
+// Khoá ghép (InvBlockCode, ShelfCode); kệ gắn 1 kho (ShelfCode = InvCode) phải tồn tại & đang hoạt động.
+app.MapGet("/api/inventory-blocks", async (string? q, bool? active, IInventoryBlockService svc) =>
+    Results.Ok((await svc.ListAsync(q, active)).Select(v => new
+    {
+        v.Block.Id, v.Block.Code, v.Block.ShelfCode, shelfName = v.ShelfName, v.Block.Description,
+        v.Block.Length, v.Block.Width, v.Block.Height, v.Block.Remark, v.Block.Active
+    })));
+
+app.MapGet("/api/inventory-blocks/{id:int}", async (int id, IInventoryBlockService svc) =>
+{
+    var v = await svc.GetAsync(id);
+    if (v == null) return Results.NotFound(new { error = "Không tìm thấy khu vực kho." });
+    return Results.Ok(new
+    {
+        v.Block.Id, v.Block.Code, v.Block.ShelfCode, shelfName = v.ShelfName, v.Block.Description,
+        v.Block.Length, v.Block.Width, v.Block.Height, v.Block.Remark, v.Block.Active
+    });
+});
+
+app.MapPost("/api/inventory-blocks", async (InventoryBlockReq r, IInventoryBlockService svc) =>
+{
+    var (ok, msg, id) = await svc.CreateAsync(r.Code ?? "", r.ShelfCode ?? "", r.Description,
+        r.Length, r.Width, r.Height, r.Remark, r.Active);
+    return ok ? Results.Ok(new { id }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapPut("/api/inventory-blocks/{id:int}", async (int id, InventoryBlockReq r, IInventoryBlockService svc) =>
+{
+    var (ok, msg) = await svc.UpdateAsync(id, r.Description, r.Length, r.Width, r.Height, r.Remark, r.Active);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapDelete("/api/inventory-blocks/{id:int}", async (int id, IInventoryBlockService svc) =>
+{
+    var (ok, msg) = await svc.DeleteAsync(id);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
     if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
@@ -1033,3 +1073,4 @@ record ProvinceReq(string? Code, string? Name, string? Remark, bool Active = tru
 record DistrictReq(int ProvinceId, string? Code, string? Name, string? Remark, bool Active = true);
 record AgentReq(string? Code, string? Name, int ProvinceId, int DistrictId, string? Address, bool Active = true);
 record FarmReq(string? Code, string? Name, string? FilePath, bool Active = true);
+record InventoryBlockReq(string? Code, string? ShelfCode, string? Description, double Length, double Width, double Height, string? Remark, bool Active = true);

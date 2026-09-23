@@ -783,6 +783,51 @@ public class InventoryController(IInventoryService svc) : Controller
     }
 }
 
+public class InventoryBlockController(IInventoryBlockService svc, IInventoryService inv) : Controller
+{
+    // Danh mục Khu vực kho / Kệ hàng — port từ Mst_InventoryBlock của InBrand.
+    public async Task<IActionResult> Index(string? q, bool? active)
+    {
+        ViewBag.Q = q; ViewBag.Active = active;
+        ViewBag.Inventories = await inv.ListAsync(null, true);
+        return View(await svc.ListAsync(q, active));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Create(string code, string shelfCode, string? description,
+        double length, double width, double height, string? remark, bool active = true)
+    {
+        var (ok, msg, _) = await svc.CreateAsync(code, shelfCode, description, length, width, height, remark, active);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Update(int id, string? description,
+        double length, double width, double height, string? remark, bool active)
+    {
+        var (ok, msg) = await svc.UpdateAsync(id, description, length, width, height, remark, active);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Toggle(int id, bool active)
+    {
+        var (ok, msg) = await svc.SetActiveAsync(id, active);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Delete(int id)
+    {
+        var (ok, msg) = await svc.DeleteAsync(id);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+}
+
 public class AgentController(IAgentService svc) : Controller
 {
     // Danh mục địa lý & Đại lý uỷ quyền — port từ Mst_Province / Mst_District / Mst_Agent của InBrand.

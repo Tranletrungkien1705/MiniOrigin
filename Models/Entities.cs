@@ -661,3 +661,27 @@ public class Farm : IOrgOwned
     public bool Active { get; set; } = true;             // FlagActive
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
+
+// Khu vực kho / Kệ hàng (master) — port từ Mst_InventoryBlock của InBrand.
+// Một khu vực (InvBlockCode) chứa nhiều kệ (ShelfCode); khoá ghép (InvBlockCode, ShelfCode).
+// Kệ gắn với 1 kho (ShelfCode = InvCode của Mst_Inventory) — kho phải TỒN TẠI & ĐANG HOẠT ĐỘNG.
+// Luật (theo MstInventoryBlockManager.MstInventoryBlockCheckDB + Add/Update/Remove):
+//  - cặp (InvBlockCode, ShelfCode) bắt buộc + duy nhất theo tenant (Add: Flag.No → phải CHƯA tồn tại;
+//    Update/Remove: Flag.Yes → phải TỒN TẠI);
+//  - Length/Width/Height bắt buộc, phải >= 0 (Range(0, MaxValue) trên entity);
+//  - khi tạo: FlagActive=Active.
+public class InventoryBlock : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";              // InvBlockCode — mã khu vực kho (duy nhất trong tenant theo cặp với ShelfCode)
+    public string ShelfCode { get; set; } = "";         // ShelfCode — mã kệ (đồng thời là InvCode của kho chứa kệ)
+    public Inventory? Shelf { get; set; }                 // kho chứa kệ (theo ShelfCode)
+    public string? Description { get; set; }              // InvBlockDesc — mô tả khu vực/kệ
+    public double Length { get; set; }                    // Length — chiều dài (>= 0)
+    public double Width { get; set; }                     // Width — chiều rộng (>= 0)
+    public double Height { get; set; }                    // Height — chiều cao (>= 0)
+    public string? Remark { get; set; }                   // Remark — ghi chú
+    public bool Active { get; set; } = true;             // FlagActive
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}

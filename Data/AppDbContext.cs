@@ -47,6 +47,7 @@ public class AppDbContext : DbContext
     public DbSet<District> Districts => Set<District>();
     public DbSet<Agent> Agents => Set<Agent>();
     public DbSet<Farm> Farms => Set<Farm>();
+    public DbSet<InventoryBlock> InventoryBlocks => Set<InventoryBlock>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -212,6 +213,12 @@ public class AppDbContext : DbContext
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
         b.Entity<Farm>(e => { e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique(); e.HasQueryFilter(x => x.OrgId == _orgId); });
+        b.Entity<InventoryBlock>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.Code, x.ShelfCode }).IsUnique();   // cặp (khu vực, kệ) duy nhất theo tenant
+            e.HasOne(x => x.Shelf).WithMany().HasForeignKey(x => x.ShelfCode).HasPrincipalKey(x => x.Code);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
     }
 
     public override int SaveChanges() { StampOrg(); return base.SaveChanges(); }
