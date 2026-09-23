@@ -41,6 +41,7 @@ builder.Services.AddScoped<IInventoryBlockService, InventoryBlockService>();
 builder.Services.AddScoped<IPartUomService, PartUomService>();
 builder.Services.AddScoped<IPartAlterService, PartAlterService>();
 builder.Services.AddScoped<IInventoryOutTypeService, InventoryOutTypeService>();
+builder.Services.AddScoped<IInventoryInTypeService, InventoryInTypeService>();
 builder.Services.AddFleetObs();
 builder.Services.AddControllersWithViews();
 
@@ -1069,6 +1070,39 @@ app.MapDelete("/api/inventory-out-types/{id:int}", async (int id, IInventoryOutT
     return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
 });
 
+// Loại nhập kho (Mst_InvInType) — port từ Mst_InvInType của InBrand.
+// Phân loại mục đích/loại hình nhập kho; mã duy nhất theo tenant, tên bắt buộc.
+app.MapGet("/api/inventory-in-types", async (string? q, bool? active, IInventoryInTypeService svc) =>
+    Results.Ok((await svc.ListAsync(q, active)).Select(t => new
+    {
+        t.Id, t.Code, t.Name, t.Active
+    })));
+
+app.MapGet("/api/inventory-in-types/{id:int}", async (int id, IInventoryInTypeService svc) =>
+{
+    var t = await svc.GetAsync(id);
+    if (t == null) return Results.NotFound(new { error = "Không tìm thấy loại nhập kho." });
+    return Results.Ok(new { t.Id, t.Code, t.Name, t.Active });
+});
+
+app.MapPost("/api/inventory-in-types", async (InventoryInTypeReq r, IInventoryInTypeService svc) =>
+{
+    var (ok, msg, id) = await svc.CreateAsync(r.Code, r.Name, r.Active);
+    return ok ? Results.Ok(new { id }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapPut("/api/inventory-in-types/{id:int}", async (int id, InventoryInTypeUpdateReq r, IInventoryInTypeService svc) =>
+{
+    var (ok, msg) = await svc.UpdateAsync(id, r.Name, r.Active);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapDelete("/api/inventory-in-types/{id:int}", async (int id, IInventoryInTypeService svc) =>
+{
+    var (ok, msg) = await svc.DeleteAsync(id);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
     if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
@@ -1197,3 +1231,5 @@ record PartAlterReq(int ProductId, int AlterProductId, int Seq, bool Active = tr
 record PartAlterUpdateReq(int Seq, bool Active = true);
 record InventoryOutTypeReq(string? Code, string? Name, bool Statistic = true, bool Active = true);
 record InventoryOutTypeUpdateReq(string? Name, bool Statistic = true, bool Active = true);
+record InventoryInTypeReq(string? Code, string? Name, bool Active = true);
+record InventoryInTypeUpdateReq(string? Name, bool Active = true);
