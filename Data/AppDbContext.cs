@@ -46,6 +46,7 @@ public class AppDbContext : DbContext
     public DbSet<Province> Provinces => Set<Province>();
     public DbSet<District> Districts => Set<District>();
     public DbSet<Agent> Agents => Set<Agent>();
+    public DbSet<Farm> Farms => Set<Farm>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -210,6 +211,7 @@ public class AppDbContext : DbContext
             e.HasOne(x => x.District).WithMany().HasForeignKey(x => x.DistrictId);
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
+        b.Entity<Farm>(e => { e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique(); e.HasQueryFilter(x => x.OrgId == _orgId); });
     }
 
     public override int SaveChanges() { StampOrg(); return base.SaveChanges(); }

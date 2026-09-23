@@ -643,3 +643,21 @@ public class Inventory : IOrgOwned
     public string? Remark { get; set; }                   // Remark — ghi chú
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
+
+// Trang trại (master) — port từ Mst_Farm của InBrand.
+// Trang trại là điểm sản xuất nông nghiệp (nguồn gốc nông sản); gắn 1 đường dẫn tệp (FilePath).
+// Luật (theo MstFarmManager.MstFarmCheckDB + Add/Update/Remove):
+//  - FarmCode bắt buộc + duy nhất theo tenant (Add: Flag.No → mã phải CHƯA tồn tại;
+//    Update/Remove: Flag.Yes → mã phải TỒN TẠI);
+//  - FarmName bắt buộc (RequireField trên entity);
+//  - khi tạo: FlagActive=Active.
+public class Farm : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";              // FarmCode — mã trang trại (duy nhất theo tenant)
+    public string Name { get; set; } = "";              // FarmName — tên trang trại
+    public string? FilePath { get; set; }                 // FilePath — đường dẫn tệp đính kèm
+    public bool Active { get; set; } = true;             // FlagActive
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}

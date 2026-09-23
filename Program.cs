@@ -36,6 +36,7 @@ builder.Services.AddScoped<IDealerService, DealerService>();
 builder.Services.AddScoped<ITraceTemplateService, TraceTemplateService>();
 builder.Services.AddScoped<IInventoryService, InventoryService>();
 builder.Services.AddScoped<IAgentService, AgentService>();
+builder.Services.AddScoped<IFarmService, FarmService>();
 builder.Services.AddFleetObs();
 builder.Services.AddControllersWithViews();
 
@@ -879,6 +880,38 @@ app.MapDelete("/api/agents/{id:int}", async (int id, IAgentService svc) =>
     return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
 });
 
+// Danh mục Trang trại (nguồn gốc nông sản) — port từ Mst_Farm của InBrand.
+app.MapGet("/api/farms", async (string? q, bool? active, IFarmService svc) =>
+    Results.Ok((await svc.ListAsync(q, active)).Select(v => new
+    {
+        v.Farm.Id, v.Farm.Code, v.Farm.Name, v.Farm.FilePath, v.Farm.Active
+    })));
+
+app.MapGet("/api/farms/{id:int}", async (int id, IFarmService svc) =>
+{
+    var f = await svc.GetAsync(id);
+    if (f == null) return Results.NotFound(new { error = "Không tìm thấy trang trại." });
+    return Results.Ok(new { f.Id, f.Code, f.Name, f.FilePath, f.Active });
+});
+
+app.MapPost("/api/farms", async (FarmReq r, IFarmService svc) =>
+{
+    var (ok, msg, id) = await svc.CreateAsync(r.Code ?? "", r.Name ?? "", r.FilePath, r.Active);
+    return ok ? Results.Ok(new { id }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapPut("/api/farms/{id:int}", async (int id, FarmReq r, IFarmService svc) =>
+{
+    var (ok, msg) = await svc.UpdateAsync(id, r.Name ?? "", r.FilePath, r.Active);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapDelete("/api/farms/{id:int}", async (int id, IFarmService svc) =>
+{
+    var (ok, msg) = await svc.DeleteAsync(id);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
     if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
@@ -999,3 +1032,4 @@ record InventoryReq(string? Code, string? Name, int? ParentId, int? TypeId, int?
 record ProvinceReq(string? Code, string? Name, string? Remark, bool Active = true);
 record DistrictReq(int ProvinceId, string? Code, string? Name, string? Remark, bool Active = true);
 record AgentReq(string? Code, string? Name, int ProvinceId, int DistrictId, string? Address, bool Active = true);
+record FarmReq(string? Code, string? Name, string? FilePath, bool Active = true);
