@@ -738,3 +738,21 @@ public class PartAlter : IOrgOwned
     public bool Active { get; set; } = true;             // FlagActive
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
+
+// Loại xuất kho (Mst_InventoryOutType) — port từ Mst_InventoryOutType của InBrand.
+// Phân loại mục đích/loại hình xuất kho (VD: Xuất bán, Xuất trả NCC, Xuất chuyển kho).
+// Luật (theo MstInventoryOutTypeManager.MstInventoryOutTypeCheckDB + Add/Update/Remove):
+//  - mã loại xuất (InvOutType) bắt buộc + duy nhất theo tenant
+//    (Add: CheckDB Flag.No → phải CHƯA tồn tại; Update/Remove: CheckDB Flag.Yes → phải TỒN TẠI);
+//  - tên loại xuất (InvOutTypeName) bắt buộc;
+//  - khi tạo: FlagActive=Active, FlagStatistic=Active.
+public class InventoryOutType : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";              // InvOutType — mã loại xuất kho (duy nhất theo tenant)
+    public string Name { get; set; } = "";              // InvOutTypeName — tên loại xuất kho
+    public bool Active { get; set; } = true;             // FlagActive
+    public bool Statistic { get; set; } = true;          // FlagStatistic — có tính vào thống kê nhập/xuất
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}

@@ -40,6 +40,7 @@ builder.Services.AddScoped<IFarmService, FarmService>();
 builder.Services.AddScoped<IInventoryBlockService, InventoryBlockService>();
 builder.Services.AddScoped<IPartUomService, PartUomService>();
 builder.Services.AddScoped<IPartAlterService, PartAlterService>();
+builder.Services.AddScoped<IInventoryOutTypeService, InventoryOutTypeService>();
 builder.Services.AddFleetObs();
 builder.Services.AddControllersWithViews();
 
@@ -1035,6 +1036,39 @@ app.MapDelete("/api/part-alters/{id:int}", async (int id, IPartAlterService svc)
     return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
 });
 
+// Loại xuất kho (Mst_InventoryOutType) — port từ Mst_InventoryOutType của InBrand.
+// Phân loại mục đích/loại hình xuất kho; mã duy nhất theo tenant, tên bắt buộc, cờ thống kê.
+app.MapGet("/api/inventory-out-types", async (string? q, bool? active, IInventoryOutTypeService svc) =>
+    Results.Ok((await svc.ListAsync(q, active)).Select(t => new
+    {
+        t.Id, t.Code, t.Name, t.Statistic, t.Active
+    })));
+
+app.MapGet("/api/inventory-out-types/{id:int}", async (int id, IInventoryOutTypeService svc) =>
+{
+    var t = await svc.GetAsync(id);
+    if (t == null) return Results.NotFound(new { error = "Không tìm thấy loại xuất kho." });
+    return Results.Ok(new { t.Id, t.Code, t.Name, t.Statistic, t.Active });
+});
+
+app.MapPost("/api/inventory-out-types", async (InventoryOutTypeReq r, IInventoryOutTypeService svc) =>
+{
+    var (ok, msg, id) = await svc.CreateAsync(r.Code, r.Name, r.Statistic, r.Active);
+    return ok ? Results.Ok(new { id }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapPut("/api/inventory-out-types/{id:int}", async (int id, InventoryOutTypeUpdateReq r, IInventoryOutTypeService svc) =>
+{
+    var (ok, msg) = await svc.UpdateAsync(id, r.Name, r.Statistic, r.Active);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapDelete("/api/inventory-out-types/{id:int}", async (int id, IInventoryOutTypeService svc) =>
+{
+    var (ok, msg) = await svc.DeleteAsync(id);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
     if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
@@ -1161,3 +1195,5 @@ record PartUomReq(int ProductId, string? UnitCode, string? StdUnitCode, double Q
 record PartUomUpdateReq(double Qty, double Length, double Width, double Height, double Volume, double Weight, bool Active = true);
 record PartAlterReq(int ProductId, int AlterProductId, int Seq, bool Active = true);
 record PartAlterUpdateReq(int Seq, bool Active = true);
+record InventoryOutTypeReq(string? Code, string? Name, bool Statistic = true, bool Active = true);
+record InventoryOutTypeUpdateReq(string? Name, bool Statistic = true, bool Active = true);

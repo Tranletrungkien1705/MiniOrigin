@@ -917,6 +917,48 @@ public class PartAlterController(IPartAlterService svc, IOriginService origin) :
     }
 }
 
+public class InventoryOutTypeController(IInventoryOutTypeService svc) : Controller
+{
+    // Loại xuất kho (Mst_InventoryOutType) — port từ Mst_InventoryOutType của InBrand.
+    public async Task<IActionResult> Index(string? q, bool? active)
+    {
+        ViewBag.Q = q; ViewBag.Active = active;
+        return View(await svc.ListAsync(q, active));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Create(string code, string name, bool statistic = true, bool active = true)
+    {
+        var (ok, msg, _) = await svc.CreateAsync(code, name, statistic, active);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Update(int id, string name, bool statistic, bool active)
+    {
+        var (ok, msg) = await svc.UpdateAsync(id, name, statistic, active);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Toggle(int id, bool active)
+    {
+        var (ok, msg) = await svc.SetActiveAsync(id, active);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Delete(int id)
+    {
+        var (ok, msg) = await svc.DeleteAsync(id);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+}
+
 public class AgentController(IAgentService svc) : Controller
 {
     // Danh mục địa lý & Đại lý uỷ quyền — port từ Mst_Province / Mst_District / Mst_Agent của InBrand.

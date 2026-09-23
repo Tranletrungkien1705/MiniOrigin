@@ -50,6 +50,7 @@ public class AppDbContext : DbContext
     public DbSet<InventoryBlock> InventoryBlocks => Set<InventoryBlock>();
     public DbSet<PartUom> PartUoms => Set<PartUom>();
     public DbSet<PartAlter> PartAlters => Set<PartAlter>();
+    public DbSet<InventoryOutType> InventoryOutTypes => Set<InventoryOutType>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -234,6 +235,7 @@ public class AppDbContext : DbContext
             e.HasOne(x => x.AlterProduct).WithMany().HasForeignKey(x => x.AlterProductId);
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
+        b.Entity<InventoryOutType>(e => { e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique(); e.HasQueryFilter(x => x.OrgId == _orgId); });
     }
 
     public override int SaveChanges() { StampOrg(); return base.SaveChanges(); }

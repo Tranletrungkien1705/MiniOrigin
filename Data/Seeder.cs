@@ -247,6 +247,13 @@ public static class Seeder
                 new PartAlter { ProductId = tile.Id, AlterProductId = body.Id, Seq = 1, Active = true },
                 new PartAlter { ProductId = tile.Id, AlterProductId = glaze.Id, Seq = 2, Active = true });
             await db.SaveChangesAsync();
+
+            // Danh mục Loại xuất kho — port từ Mst_InventoryOutType của InBrand.
+            db.InventoryOutTypes.AddRange(
+                new InventoryOutType { Code = "XUATBAN", Name = "Xuất bán", Statistic = true, Active = true },
+                new InventoryOutType { Code = "XUATTRANNCC", Name = "Xuất trả nhà cung cấp", Statistic = true, Active = true },
+                new InventoryOutType { Code = "XUATCHUYENKHO", Name = "Xuất chuyển kho", Statistic = false, Active = true });
+            await db.SaveChangesAsync();
         }
     }
 
@@ -262,7 +269,7 @@ public static class Seeder
     {
         if (!db.Database.IsNpgsql()) return;
         var def = TenantContext.DefaultOrgId;
-        var tables = new[] { "Glns", "Ctes", "Kdes", "Brands", "WarrantyTypes", "MaterialTypes", "PartTypes", "PartUnits", "Suppliers", "Products", "ProductColors", "ProductColorMaps", "Lots", "LotLinks", "Events", "ProductUnits", "VerifyBatches", "VerifyBatchItems", "Boxes", "Cans", "BoxItems", "SearchLogs", "BomTypes", "Boms", "BomLines", "DealerTypes", "Dealers", "TraceTemplates", "TraceTemplateCtes", "TraceTemplateKdes", "TraceTemplateCteKdes", "InventoryTypes", "InventoryLevelTypes", "Inventories", "Provinces", "Districts", "Agents", "InventoryBlocks", "PartUoms", "PartAlters" };
+        var tables = new[] { "Glns", "Ctes", "Kdes", "Brands", "WarrantyTypes", "MaterialTypes", "PartTypes", "PartUnits", "Suppliers", "Products", "ProductColors", "ProductColorMaps", "Lots", "LotLinks", "Events", "ProductUnits", "VerifyBatches", "VerifyBatchItems", "Boxes", "Cans", "BoxItems", "SearchLogs", "BomTypes", "Boms", "BomLines", "DealerTypes", "Dealers", "TraceTemplates", "TraceTemplateCtes", "TraceTemplateKdes", "TraceTemplateCteKdes", "InventoryTypes", "InventoryLevelTypes", "Inventories", "Provinces", "Districts", "Agents", "InventoryBlocks", "PartUoms", "PartAlters", "InventoryOutTypes" };
         var sql = new List<string> {
             "CREATE TABLE IF NOT EXISTS miniorigin.\"Orgs\" (\"Id\" uuid PRIMARY KEY, \"Name\" text NOT NULL DEFAULT '', \"ApiKey\" text NOT NULL DEFAULT '', \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_Orgs_ApiKey\" ON miniorigin.\"Orgs\" (\"ApiKey\")" };
