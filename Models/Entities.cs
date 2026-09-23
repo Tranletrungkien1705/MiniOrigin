@@ -714,3 +714,27 @@ public class PartUom : IOrgOwned
     public bool Active { get; set; } = true;             // FlagActive
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
+
+// Sản phẩm thay thế (Part_PartAlter) — port từ Part_PartAlter của InBrand.
+// Khai báo 1 sản phẩm (PartCode) có thể được thay thế bằng 1 sản phẩm khác (PartCodeAlter),
+// kèm thứ tự ưu tiên thay thế (PartAlterSeq). Khoá ghép (PartCode, PartCodeAlter).
+// Luật (theo PartPartAlterManager.PartPartAlterAddMulti/UpdateMulti/Remove + PartPartAlterCheckDB
+//       + PartPartAlterProvider.Part_PartAlter_CheckDuplicateSeq):
+//  - cặp (PartCode, PartCodeAlter) bắt buộc + duy nhất theo tenant (Add: Flag.No → phải CHƯA tồn tại;
+//    Update/Remove: Flag.Yes → phải TỒN TẠI);
+//  - cả sản phẩm gốc (PartCode) và sản phẩm thay thế (PartCodeAlter) phải TỒN TẠI & ĐANG HOẠT ĐỘNG;
+//  - PartAlterSeq bắt buộc, phải >= 0;
+//  - trong cùng 1 sản phẩm gốc, PartAlterSeq KHÔNG được trùng nhau (CheckDuplicateSeq);
+//  - khi tạo: FlagActive=Active.
+public class PartAlter : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public int ProductId { get; set; }                    // PartCode — sản phẩm gốc
+    public Product? Product { get; set; }
+    public int AlterProductId { get; set; }               // PartCodeAlter — sản phẩm thay thế
+    public Product? AlterProduct { get; set; }
+    public int Seq { get; set; }                          // PartAlterSeq — thứ tự ưu tiên thay thế (>= 0)
+    public bool Active { get; set; } = true;             // FlagActive
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}

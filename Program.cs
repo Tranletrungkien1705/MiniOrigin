@@ -39,6 +39,7 @@ builder.Services.AddScoped<IAgentService, AgentService>();
 builder.Services.AddScoped<IFarmService, FarmService>();
 builder.Services.AddScoped<IInventoryBlockService, InventoryBlockService>();
 builder.Services.AddScoped<IPartUomService, PartUomService>();
+builder.Services.AddScoped<IPartAlterService, PartAlterService>();
 builder.Services.AddFleetObs();
 builder.Services.AddControllersWithViews();
 
@@ -994,6 +995,46 @@ app.MapDelete("/api/part-uoms/{id:int}", async (int id, IPartUomService svc) =>
     return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
 });
 
+// Sản phẩm thay thế (Part_PartAlter) — port từ Part_PartAlter của InBrand.
+// Khai báo 1 sản phẩm có thể thay thế bằng 1 sản phẩm khác, kèm thứ tự ưu tiên (không trùng trong cùng sản phẩm gốc).
+app.MapGet("/api/part-alters", async (string? q, bool? active, IPartAlterService svc) =>
+    Results.Ok((await svc.ListAsync(q, active)).Select(v => new
+    {
+        v.Alter.Id, v.Alter.ProductId, productCode = v.ProductCode, productName = v.ProductName,
+        v.Alter.AlterProductId, alterProductCode = v.AlterProductCode, alterProductName = v.AlterProductName,
+        v.Alter.Seq, v.Alter.Active
+    })));
+
+app.MapGet("/api/part-alters/{id:int}", async (int id, IPartAlterService svc) =>
+{
+    var v = await svc.GetAsync(id);
+    if (v == null) return Results.NotFound(new { error = "Không tìm thấy sản phẩm thay thế." });
+    return Results.Ok(new
+    {
+        v.Alter.Id, v.Alter.ProductId, productCode = v.ProductCode, productName = v.ProductName,
+        v.Alter.AlterProductId, alterProductCode = v.AlterProductCode, alterProductName = v.AlterProductName,
+        v.Alter.Seq, v.Alter.Active
+    });
+});
+
+app.MapPost("/api/part-alters", async (PartAlterReq r, IPartAlterService svc) =>
+{
+    var (ok, msg, id) = await svc.CreateAsync(r.ProductId, r.AlterProductId, r.Seq, r.Active);
+    return ok ? Results.Ok(new { id }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapPut("/api/part-alters/{id:int}", async (int id, PartAlterUpdateReq r, IPartAlterService svc) =>
+{
+    var (ok, msg) = await svc.UpdateAsync(id, r.Seq, r.Active);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapDelete("/api/part-alters/{id:int}", async (int id, IPartAlterService svc) =>
+{
+    var (ok, msg) = await svc.DeleteAsync(id);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
     if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
@@ -1118,3 +1159,5 @@ record FarmReq(string? Code, string? Name, string? FilePath, bool Active = true)
 record InventoryBlockReq(string? Code, string? ShelfCode, string? Description, double Length, double Width, double Height, string? Remark, bool Active = true);
 record PartUomReq(int ProductId, string? UnitCode, string? StdUnitCode, double Qty, double Length, double Width, double Height, double Volume, double Weight, bool Active = true);
 record PartUomUpdateReq(double Qty, double Length, double Width, double Height, double Volume, double Weight, bool Active = true);
+record PartAlterReq(int ProductId, int AlterProductId, int Seq, bool Active = true);
+record PartAlterUpdateReq(int Seq, bool Active = true);
