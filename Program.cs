@@ -38,6 +38,7 @@ builder.Services.AddScoped<IInventoryService, InventoryService>();
 builder.Services.AddScoped<IAgentService, AgentService>();
 builder.Services.AddScoped<IFarmService, FarmService>();
 builder.Services.AddScoped<IInventoryBlockService, InventoryBlockService>();
+builder.Services.AddScoped<IPartUomService, PartUomService>();
 builder.Services.AddFleetObs();
 builder.Services.AddControllersWithViews();
 
@@ -952,6 +953,47 @@ app.MapDelete("/api/inventory-blocks/{id:int}", async (int id, IInventoryBlockSe
     return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
 });
 
+// Đơn vị quy đổi sản phẩm (UOM) — port từ Part_UOM của InBrand.
+// Quy đổi 1 đơn vị tính của sản phẩm về đơn vị chuẩn, kèm hệ số + kích thước/khối lượng đóng gói.
+app.MapGet("/api/part-uoms", async (string? q, bool? active, IPartUomService svc) =>
+    Results.Ok((await svc.ListAsync(q, active)).Select(v => new
+    {
+        v.Uom.Id, v.Uom.ProductId, productCode = v.ProductCode, productName = v.ProductName,
+        v.Uom.UnitCode, v.Uom.StdUnitCode, v.Uom.Qty, v.Uom.Length, v.Uom.Width, v.Uom.Height,
+        v.Uom.Volume, v.Uom.Weight, v.Uom.Active
+    })));
+
+app.MapGet("/api/part-uoms/{id:int}", async (int id, IPartUomService svc) =>
+{
+    var v = await svc.GetAsync(id);
+    if (v == null) return Results.NotFound(new { error = "Không tìm thấy đơn vị quy đổi." });
+    return Results.Ok(new
+    {
+        v.Uom.Id, v.Uom.ProductId, productCode = v.ProductCode, productName = v.ProductName,
+        v.Uom.UnitCode, v.Uom.StdUnitCode, v.Uom.Qty, v.Uom.Length, v.Uom.Width, v.Uom.Height,
+        v.Uom.Volume, v.Uom.Weight, v.Uom.Active
+    });
+});
+
+app.MapPost("/api/part-uoms", async (PartUomReq r, IPartUomService svc) =>
+{
+    var (ok, msg, id) = await svc.CreateAsync(r.ProductId, r.UnitCode ?? "", r.StdUnitCode ?? "",
+        r.Qty, r.Length, r.Width, r.Height, r.Volume, r.Weight, r.Active);
+    return ok ? Results.Ok(new { id }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapPut("/api/part-uoms/{id:int}", async (int id, PartUomUpdateReq r, IPartUomService svc) =>
+{
+    var (ok, msg) = await svc.UpdateAsync(id, r.Qty, r.Length, r.Width, r.Height, r.Volume, r.Weight, r.Active);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
+app.MapDelete("/api/part-uoms/{id:int}", async (int id, IPartUomService svc) =>
+{
+    var (ok, msg) = await svc.DeleteAsync(id);
+    return ok ? Results.Ok(new { ok }) : Results.BadRequest(new { error = msg });
+});
+
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
     if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
@@ -1074,3 +1116,5 @@ record DistrictReq(int ProvinceId, string? Code, string? Name, string? Remark, b
 record AgentReq(string? Code, string? Name, int ProvinceId, int DistrictId, string? Address, bool Active = true);
 record FarmReq(string? Code, string? Name, string? FilePath, bool Active = true);
 record InventoryBlockReq(string? Code, string? ShelfCode, string? Description, double Length, double Width, double Height, string? Remark, bool Active = true);
+record PartUomReq(int ProductId, string? UnitCode, string? StdUnitCode, double Qty, double Length, double Width, double Height, double Volume, double Weight, bool Active = true);
+record PartUomUpdateReq(double Qty, double Length, double Width, double Height, double Volume, double Weight, bool Active = true);

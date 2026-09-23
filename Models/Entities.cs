@@ -685,3 +685,32 @@ public class InventoryBlock : IOrgOwned
     public bool Active { get; set; } = true;             // FlagActive
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
+
+// Đơn vị quy đổi sản phẩm (UOM) — port từ Part_UOM của InBrand.
+// Quy đổi 1 đơn vị tính (PartUnitCode) của 1 sản phẩm (PartCode) về đơn vị CHUẨN (PartUnitCodeStd),
+// kèm hệ số quy đổi (Qty) và kích thước/khối lượng đóng gói (Length/Width/Height/Volume/Weight).
+// Khoá ghép (PartCode, PartUnitCode, PartUnitCodeStd).
+// Luật (theo PartUOMManager.PartUOMCheckDB + PartUOMAddMulti/Update/Remove):
+//  - bộ 3 khoá bắt buộc + duy nhất theo tenant (Add: Flag.No → phải CHƯA tồn tại;
+//    Update/Remove: Flag.Yes → phải TỒN TẠI);
+//  - sản phẩm (PartCode) phải TỒN TẠI & ĐANG HOẠT ĐỘNG;
+//  - đơn vị tính (PartUnitCode) và đơn vị chuẩn (PartUnitCodeStd) phải TỒN TẠI & ĐANG HOẠT ĐỘNG;
+//  - Qty/Length/Width/Height/Volume/Weight bắt buộc, phải >= 0 (Range(0, MaxValue) trên entity);
+//  - khi tạo: FlagActive=Active.
+public class PartUom : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public int ProductId { get; set; }                    // PartCode — sản phẩm quy đổi
+    public Product? Product { get; set; }
+    public string UnitCode { get; set; } = "";          // PartUnitCode — đơn vị tính cần quy đổi
+    public string StdUnitCode { get; set; } = "";       // PartUnitCodeStd — đơn vị chuẩn quy đổi về
+    public double Qty { get; set; }                       // Qty — hệ số quy đổi (>= 0)
+    public double Length { get; set; }                    // Length — chiều dài (>= 0)
+    public double Width { get; set; }                     // Width — chiều rộng (>= 0)
+    public double Height { get; set; }                    // Height — chiều cao (>= 0)
+    public double Volume { get; set; }                    // Volume — thể tích (>= 0)
+    public double Weight { get; set; }                    // Weight — khối lượng (>= 0)
+    public bool Active { get; set; } = true;             // FlagActive
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}

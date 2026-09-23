@@ -828,6 +828,52 @@ public class InventoryBlockController(IInventoryBlockService svc, IInventoryServ
     }
 }
 
+public class PartUomController(IPartUomService svc, IOriginService origin, IPartUnitService units) : Controller
+{
+    // Đơn vị quy đổi sản phẩm (UOM) — port từ Part_UOM của InBrand.
+    public async Task<IActionResult> Index(string? q, bool? active)
+    {
+        ViewBag.Q = q; ViewBag.Active = active;
+        ViewBag.Products = await origin.ProductsAsync();
+        ViewBag.Units = await units.ListAsync(null, true);
+        return View(await svc.ListAsync(q, active));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Create(int productId, string unitCode, string stdUnitCode,
+        double qty, double length, double width, double height, double volume, double weight, bool active = true)
+    {
+        var (ok, msg, _) = await svc.CreateAsync(productId, unitCode, stdUnitCode, qty, length, width, height, volume, weight, active);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Update(int id,
+        double qty, double length, double width, double height, double volume, double weight, bool active)
+    {
+        var (ok, msg) = await svc.UpdateAsync(id, qty, length, width, height, volume, weight, active);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Toggle(int id, bool active)
+    {
+        var (ok, msg) = await svc.SetActiveAsync(id, active);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Delete(int id)
+    {
+        var (ok, msg) = await svc.DeleteAsync(id);
+        TempData[ok ? "Success" : "Error"] = msg;
+        return RedirectToAction(nameof(Index));
+    }
+}
+
 public class AgentController(IAgentService svc) : Controller
 {
     // Danh mục địa lý & Đại lý uỷ quyền — port từ Mst_Province / Mst_District / Mst_Agent của InBrand.

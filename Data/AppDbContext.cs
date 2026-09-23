@@ -48,6 +48,7 @@ public class AppDbContext : DbContext
     public DbSet<Agent> Agents => Set<Agent>();
     public DbSet<Farm> Farms => Set<Farm>();
     public DbSet<InventoryBlock> InventoryBlocks => Set<InventoryBlock>();
+    public DbSet<PartUom> PartUoms => Set<PartUom>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -217,6 +218,12 @@ public class AppDbContext : DbContext
         {
             e.HasIndex(x => new { x.OrgId, x.Code, x.ShelfCode }).IsUnique();   // cặp (khu vực, kệ) duy nhất theo tenant
             e.HasOne(x => x.Shelf).WithMany().HasForeignKey(x => x.ShelfCode).HasPrincipalKey(x => x.Code);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<PartUom>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.ProductId, x.UnitCode, x.StdUnitCode }).IsUnique();   // bộ 3 khoá duy nhất theo tenant
+            e.HasOne(x => x.Product).WithMany().HasForeignKey(x => x.ProductId);
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
     }
