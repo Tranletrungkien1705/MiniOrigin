@@ -52,6 +52,7 @@ public class AppDbContext : DbContext
     public DbSet<PartAlter> PartAlters => Set<PartAlter>();
     public DbSet<InventoryOutType> InventoryOutTypes => Set<InventoryOutType>();
     public DbSet<InventoryInType> InventoryInTypes => Set<InventoryInType>();
+    public DbSet<InventoryInDryType> InventoryInDryTypes => Set<InventoryInDryType>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -238,6 +239,7 @@ public class AppDbContext : DbContext
         });
         b.Entity<InventoryOutType>(e => { e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique(); e.HasQueryFilter(x => x.OrgId == _orgId); });
         b.Entity<InventoryInType>(e => { e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique(); e.HasQueryFilter(x => x.OrgId == _orgId); });
+        b.Entity<InventoryInDryType>(e => { e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique(); e.HasQueryFilter(x => x.OrgId == _orgId); });
     }
 
     public override int SaveChanges() { StampOrg(); return base.SaveChanges(); }

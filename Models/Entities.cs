@@ -773,3 +773,20 @@ public class InventoryInType : IOrgOwned
     public bool Active { get; set; } = true;             // FlagActive
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
+
+// Loại nhập kho khô (Mst_InventoryInDryType) — port từ Mst_InventoryInDryType của InBrand.
+// Phân loại lô nguyên liệu nhập kho theo dạng khô (VD: Lô phụ gia, Lô liệu khô).
+// Luật (theo MstInventoryInDryTypeManager.MstInventoryInDryTypeCheckDB + Add/Update/Remove):
+//  - mã loại nhập khô (InvInDryType) bắt buộc + duy nhất theo tenant
+//    (Add: CheckDB Flag.No → phải CHƯA tồn tại; Update/Remove: CheckDB Flag.Yes → phải TỒN TẠI);
+//  - tên loại nhập khô (InvInDryTypeName) bắt buộc;
+//  - khi tạo: FlagActive=Active.
+public class InventoryInDryType : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";              // InvInDryType — mã loại nhập kho khô (duy nhất theo tenant)
+    public string Name { get; set; } = "";              // InvInDryTypeName — tên loại nhập kho khô
+    public bool Active { get; set; } = true;             // FlagActive
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
