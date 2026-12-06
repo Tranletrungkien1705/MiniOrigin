@@ -23,6 +23,7 @@ public interface IOriginService
     Task<List<Lot>> LotsAsync(string? q);
     Task<Lot?> GetLotAsync(int id);
     Task<(bool ok, string msg, int id)> CreateLotAsync(string code, string productName, string? unit, decimal qty, int? originGlnId);
+    Task<(bool ok, string msg)> UpdateLotStatusAsync(int lotId, LotStatus status);
     Task<(bool ok, string msg)> AddEventAsync(int lotId, int cteId, int? glnId, DateTime when, string? op, string? note, Dictionary<string, string> kde);
     Task<(bool ok, string msg)> LinkLotAsync(int childLotId, string parentCode, decimal? qty);
     Task<List<Lot>> ParentLotsAsync(int childLotId);
@@ -76,8 +77,14 @@ public class OriginService(AppDbContext db) : IOriginService
 
     public Task<List<Lot>> LotsAsync(string? q)
     {
-        var query = db.Lots.Include(l => l.OriginGln).AsQueryable();
-        if (!string.IsNullOrWhiteSpace(q)) query = query.Where(l => l.Code.Contains(q) || l.ProductName.Contains(q));
+        var query = db.Lots.Include(l => l.OriginGln).Include(l => l.Events).AsQueryable();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var pat = $"%{q.Trim()}%";
+            query = db.Database.IsNpgsql()
+                ? query.Where(l => EF.Functions.ILike(l.Code, pat) || EF.Functions.ILike(l.ProductName, pat))
+                : query.Where(l => EF.Functions.Like(l.Code, pat) || EF.Functions.Like(l.ProductName, pat));
+        }
         return query.OrderByDescending(l => l.Id).ToListAsync();
     }
 
@@ -86,14 +93,26 @@ public class OriginService(AppDbContext db) : IOriginService
 
     public async Task<(bool ok, string msg, int id)> CreateLotAsync(string code, string productName, string? unit, decimal qty, int? originGlnId)
     {
-        if (string.IsNullOrWhiteSpace(code)) return (false, "Cần mã lô.", 0);
         if (string.IsNullOrWhiteSpace(productName)) return (false, "Cần tên sản phẩm.", 0);
-        code = code.Trim();
+        if (qty < 0) return (false, "Số lượng không hợp lệ.", 0);
+        code = string.IsNullOrWhiteSpace(code)
+            ? $"LOT-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}"
+            : code.Trim();
         if (await db.Lots.IgnoreQueryFilters().AnyAsync(l => l.Code == code)) return (false, "Mã lô đã tồn tại.", 0);
         var prod = await EnsureProductAsync(productName.Trim(), unit);
         var lot = new Lot { Code = code, ProductId = prod.Id, ProductName = prod.Name, Unit = unit, Quantity = qty, OriginGlnId = originGlnId };
         db.Lots.Add(lot); await db.SaveChangesAsync();
         return (true, "Đã tạo lô.", lot.Id);
+    }
+
+    public async Task<(bool ok, string msg)> UpdateLotStatusAsync(int lotId, LotStatus status)
+    {
+        if (!Enum.IsDefined(status)) return (false, "Trạng thái không hợp lệ.");
+        var lot = await db.Lots.FirstOrDefaultAsync(l => l.Id == lotId);
+        if (lot == null) return (false, "Không tìm thấy lô.");
+        lot.Status = status;
+        await db.SaveChangesAsync();
+        return (true, $"Đã chuyển trạng thái sang {Ui.Lot(status).text}.");
     }
 
     public async Task<(bool ok, string msg)> AddEventAsync(int lotId, int cteId, int? glnId, DateTime when, string? op, string? note, Dictionary<string, string> kde)

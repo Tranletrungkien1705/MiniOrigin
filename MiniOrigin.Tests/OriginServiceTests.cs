@@ -88,4 +88,37 @@ public class OriginServiceTests
             Assert.True(d.Ctes >= 1);
         }
     }
+
+    [Fact]
+    public async Task CreateLot_AutoGeneratesCode_And_TransitionsStatus()
+    {
+        var (db, svc, conn) = NewSvc(); using (conn)
+        {
+            var (ok, _, id) = await svc.CreateLotAsync("", "Thanh long Bình Thuận", "kg", 200, null);
+            Assert.True(ok);
+            var lot = await svc.GetLotAsync(id);
+            Assert.StartsWith("LOT-", lot!.Code);
+
+            var (ok2, _) = await svc.UpdateLotStatusAsync(id, LotStatus.Shipped);
+            Assert.True(ok2);
+            Assert.Equal(LotStatus.Shipped, (await svc.GetLotAsync(id))!.Status);
+
+            var matched = await svc.LotsAsync("thanh long");
+            Assert.Single(matched);
+        }
+    }
+
+    [Fact]
+    public async Task AddEvent_MissingRequiredKde_Fails()
+    {
+        var (db, svc, conn) = NewSvc(); using (conn)
+        {
+            var (_, _, lotId) = await svc.CreateLotAsync("LOT-KDE", "Xoài", "kg", 30, null);
+            var (_, _, cteId) = await svc.CreateCteAsync(new Cte { Code = "HARV", Name = "Thu hoạch" });
+            await svc.AddKdeAsync(new KdeDef { CteId = cteId, Key = "field", Label = "Thửa ruộng", Required = true });
+            var (ok, msg) = await svc.AddEventAsync(lotId, cteId, null, DateTime.Now, "NV", null, new());
+            Assert.False(ok);
+            Assert.Contains("Thửa ruộng", msg);
+        }
+    }
 }

@@ -22,11 +22,20 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
         if (hit != null) { Response.Headers["X-Cache"] = "HIT"; return Ok(hit); }
         var d = await svc.DashboardAsync();
         var dto = new DashDto(d.Lots, d.Events, d.Ctes, d.Glns,
-            d.Recent.Select(l => new { l.Id, l.Code, l.ProductName, status = Ui.Lot(l.Status).text }).Cast<object>().ToList());
+            d.Recent.Select(l => new
+            {
+                l.Id, l.Code, l.ProductName,
+                origin = l.OriginGln?.Name, l.Quantity, l.Unit,
+                statusCode = (int)l.Status, status = Ui.Lot(l.Status).text, statusCss = Ui.Lot(l.Status).css
+            }).Cast<object>().ToList());
         await cache.SetAsync(key, dto, TimeSpan.FromSeconds(30));
         Response.Headers["X-Cache"] = "MISS";
         return Ok(dto);
     }
+
+    [HttpGet("products")]
+    public async Task<IActionResult> Products()
+        => Ok((await svc.ProductsAsync()).Select(p => new { p.Id, p.Code, p.Name, p.Unit }));
 
     [HttpGet("ctes")]
     public async Task<IActionResult> Ctes()
@@ -40,6 +49,7 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
     public async Task<IActionResult> CreateCte([FromBody] CteReq r)
     {
         var (ok, msg, id) = await svc.CreateCteAsync(new Cte { Code = r.Code ?? "", Name = r.Name, Icon = r.Icon ?? "bi-record-circle", Ordinal = r.Ordinal });
+        if (ok) await cache.RemoveByPrefixAsync($"origin:dash:{tenant.OrgId}");
         return ok ? Ok(new { id }) : BadRequest(new { error = msg });
     }
 
@@ -58,6 +68,7 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
     public async Task<IActionResult> CreateGln([FromBody] GlnReq r)
     {
         var (ok, msg) = await svc.CreateGlnAsync(new Gln { Code = r.Code ?? "", Name = r.Name, Type = (GlnType)r.Type, Address = r.Address });
+        if (ok) await cache.RemoveByPrefixAsync($"origin:dash:{tenant.OrgId}");
         return ok ? Ok(new { ok }) : BadRequest(new { error = msg });
     }
 
@@ -88,13 +99,23 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
     public async Task<IActionResult> CreateLot([FromBody] LotReq r)
     {
         var (ok, msg, id) = await svc.CreateLotAsync(r.Code ?? "", r.ProductName, r.Unit, r.Quantity, r.OriginGlnId);
+        if (ok) await cache.RemoveByPrefixAsync($"origin:dash:{tenant.OrgId}");
         return ok ? Ok(new { id }) : BadRequest(new { error = msg });
+    }
+
+    [HttpPost("lots/{id:int}/status")]
+    public async Task<IActionResult> SetLotStatus(int id, [FromBody] LotStatusReq r)
+    {
+        var (ok, msg) = await svc.UpdateLotStatusAsync(id, (LotStatus)r.Status);
+        if (ok) await cache.RemoveByPrefixAsync($"origin:dash:{tenant.OrgId}");
+        return ok ? Ok(new { ok, msg }) : BadRequest(new { ok, error = msg });
     }
 
     [HttpPost("lots/{id:int}/events")]
     public async Task<IActionResult> AddEvent(int id, [FromBody] EventReq r)
     {
         var (ok, msg) = await svc.AddEventAsync(id, r.CteId, r.GlnId, r.When == default ? DateTime.Now : r.When, r.Operator, r.Note, r.Kde ?? new());
+        if (ok) await cache.RemoveByPrefixAsync($"origin:dash:{tenant.OrgId}");
         return ok ? Ok(new { ok, msg }) : BadRequest(new { ok, error = msg });
     }
 
@@ -132,5 +153,6 @@ public class CteReq { public string Name { get; set; } = ""; public string? Code
 public class KdeReq { public string Key { get; set; } = ""; public string Label { get; set; } = ""; public string? Unit { get; set; } public bool Required { get; set; } public int Ordinal { get; set; } }
 public class GlnReq { public string Name { get; set; } = ""; public string? Code { get; set; } public int Type { get; set; } public string? Address { get; set; } }
 public class LotReq { public string? Code { get; set; } public string ProductName { get; set; } = ""; public string? Unit { get; set; } public decimal Quantity { get; set; } public int? OriginGlnId { get; set; } }
+public class LotStatusReq { public int Status { get; set; } }
 public class EventReq { public int CteId { get; set; } public int? GlnId { get; set; } public DateTime When { get; set; } public string? Operator { get; set; } public string? Note { get; set; } public Dictionary<string, string>? Kde { get; set; } }
 public class LinkReq { public string? ParentCode { get; set; } public decimal? Quantity { get; set; } }

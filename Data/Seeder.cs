@@ -32,7 +32,8 @@ public static class Seeder
             var farm = new Gln { Code = "8930000000001", Name = "Trang trại Đồng Tháp", Type = GlnType.Farm, Address = "Đồng Tháp" };
             var factory = new Gln { Code = "8930000000002", Name = "Nhà máy xay Cần Thơ", Type = GlnType.Factory, Address = "Cần Thơ" };
             var wh = new Gln { Code = "8930000000003", Name = "Kho phân phối HCM", Type = GlnType.Warehouse, Address = "TP.HCM" };
-            db.Glns.AddRange(farm, factory, wh); await db.SaveChangesAsync();
+            var store = new Gln { Code = "8930000000004", Name = "Siêu thị Nông sản Xanh", Type = GlnType.Store, Address = "Quận 1, TP.HCM" };
+            db.Glns.AddRange(farm, factory, wh, store); await db.SaveChangesAsync();
 
             // Lô nguyên liệu: lúa tươi từ trang trại
             var raw = new Lot { Code = "LUA-DT-2026-001", ProductName = "Lúa tươi ST25", Unit = "kg", Quantity = 5000, OriginGlnId = farm.Id, Status = LotStatus.Shipped };
@@ -50,6 +51,10 @@ public static class Seeder
                 Ev(fin.Id, process, factory, DateTime.Today.AddDays(-27), "QC Cần Thơ", new() { ["temperature"] = "25", ["line"] = "DC-02" }, 1),
                 Ev(fin.Id, pack, factory, DateTime.Today.AddDays(-26), "Tổ đóng gói", new() { ["packsize"] = "5" }, 2),
                 Ev(fin.Id, ship, wh, DateTime.Today.AddDays(-20), "Logistics", new() { ["vehicle"] = "51C-678.90", ["temp"] = "28" }, 3));
+
+            var coffee = new Lot { Code = "CAFE-DL-2026-002", ProductName = "Cà phê Arabica Cầu Đất", Unit = "kg", Quantity = 1200, OriginGlnId = farm.Id, Status = LotStatus.Open };
+            db.Lots.Add(coffee); await db.SaveChangesAsync();
+            db.Events.Add(Ev(coffee.Id, harvest, farm, DateTime.Today.AddDays(-5), "Trần Minh Tuấn", new() { ["field"] = "Đồi B2", ["method"] = "Hái chín 100%" }, 1));
             await db.SaveChangesAsync();
         }
     }
@@ -71,6 +76,10 @@ public static class Seeder
             "CREATE TABLE IF NOT EXISTS miniorigin.\"Orgs\" (\"Id\" uuid PRIMARY KEY, \"Name\" text NOT NULL DEFAULT '', \"ApiKey\" text NOT NULL DEFAULT '', \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_Orgs_ApiKey\" ON miniorigin.\"Orgs\" (\"ApiKey\")" };
         foreach (var t in tables) sql.Add($"ALTER TABLE miniorigin.\"{t}\" ADD COLUMN IF NOT EXISTS \"OrgId\" uuid NOT NULL DEFAULT '{def}'");
-        foreach (var s in sql) try { await db.Database.ExecuteSqlRawAsync(s); } catch { }
+        foreach (var s in sql)
+        {
+            try { await db.Database.ExecuteSqlRawAsync(s); }
+            catch (Exception ex) { Serilog.Log.Debug("MigratePostgresAsync skipped statement: {Msg}", ex.Message); }
+        }
     }
 }
