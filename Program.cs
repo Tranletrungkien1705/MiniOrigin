@@ -5,6 +5,7 @@ using MiniOrigin.Services;
 using Serilog;
 
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 FleetObs.ConfigureLogger("miniorigin");
 
 var builder = WebApplication.CreateBuilder(args);
@@ -20,6 +21,7 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 });
 builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IOriginService, OriginService>();
+builder.Services.AddScoped<IOriginExportService, OriginExportService>();
 builder.Services.AddFleetObs();
 builder.Services.AddControllersWithViews();
 

@@ -19,6 +19,8 @@ const Icon = ({ name, size = 16 }) => {
     case 'plus': return <svg {...p}><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
     case 'close': return <svg {...p}><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
     case 'qr': return <svg {...p}><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2M20 14v2" /></svg>
+    case 'file': return <svg {...p}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
+    case 'printer': return <svg {...p}><polyline points="6 9 6 2 18 2 18 9" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></svg>
     default: return <svg {...p}><circle cx="12" cy="12" r="9" /></svg>
   }
 }
@@ -238,6 +240,12 @@ function Layout() {
               <strong>{activeSub?.label}</strong>
             </div>
             <div className="row" style={{ gap: 8 }}>
+              <button type="button" className="btn ghost sm" onClick={() => api.exportOriginExcel().catch(e => alert(e.message))}>
+                <Icon name="file" size={14} /> Xuất Excel (.xlsx)
+              </button>
+              <button type="button" className="btn ghost sm" onClick={() => api.exportOriginPdf().catch(e => alert(e.message))}>
+                <Icon name="printer" size={14} /> In / Tải PDF
+              </button>
               <button type="button" className="btn ghost sm" onClick={() => nav('/trace')}>
                 <Icon name="qr" size={14} /> Tra cứu mã lô
               </button>
@@ -424,7 +432,25 @@ function Lots() {
       <div className="card">
         <div className="card-header">
           <h1 className="card-title">Danh sách lô sản xuất</h1>
-          <button type="button" className="btn sm" onClick={() => setShowCreate(true)}><Icon name="plus" size={14} /> Tạo lô mới</button>
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn ghost sm" onClick={() => api.exportTableExcel({
+              title: 'Danh sach Lo san xuat',
+              fileName: 'MiniOrigin-Lots.xlsx',
+              headers: ['Mã lô', 'Sản phẩm', 'Xuất xứ (GLN)', 'Số lượng', 'ĐVT', 'Sự kiện', 'Trạng thái'],
+              rows: rows.map(l => [l.code, l.productName, l.origin || '—', l.quantity, l.unit || '', l.events, l.statusText])
+            }).catch(e => alert(e.message))}>
+              <Icon name="file" size={14} /> Xuất Excel (.xlsx)
+            </button>
+            <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
+              title: 'DANH SÁCH LÔ SẢN XUẤT TRUY XUẤT GS1',
+              fileName: 'MiniOrigin-Lots.pdf',
+              headers: ['Mã lô', 'Sản phẩm', 'Xuất xứ (GLN)', 'Số lượng', 'Sự kiện', 'Trạng thái'],
+              rows: rows.map(l => [l.code, l.productName, l.origin || '—', `${l.quantity} ${l.unit || ''}`, l.events, l.statusText])
+            }).catch(e => alert(e.message))}>
+              <Icon name="printer" size={14} /> In / Tải PDF
+            </button>
+            <button type="button" className="btn sm" onClick={() => setShowCreate(true)}><Icon name="plus" size={14} /> Tạo lô mới</button>
+          </div>
         </div>
         <div className="filter-bar">
           <div className="f-item" style={{ maxWidth: 320 }}>
@@ -532,9 +558,14 @@ function LotDetailDrawer({ id, onClose, onChanged }) {
             {l.status !== 2 && l.status !== 3 && <button type="button" className="btn success sm" onClick={() => setStatus(2)}>Hoàn tất bán</button>}
             {l.status !== 3 && <button type="button" className="btn danger sm" onClick={() => setStatus(3)}>Thu hồi lô</button>}
           </div>
-          <button type="button" className="btn sm" onClick={() => { onClose(); nav(`/trace?code=${encodeURIComponent(l.code)}`) }}>
-            <Icon name="qr" size={14} /> Xem phả hệ công khai
-          </button>
+          <div className="row" style={{ gap: 6 }}>
+            <button type="button" className="btn ghost sm" onClick={() => api.exportLotCertificatePdf(l.id).catch(e => flash(false, e.message))}>
+              <Icon name="printer" size={14} /> In / Tải PDF Chứng nhận
+            </button>
+            <button type="button" className="btn sm" onClick={() => { onClose(); nav(`/trace?code=${encodeURIComponent(l.code)}`) }}>
+              <Icon name="qr" size={14} /> Xem phả hệ công khai
+            </button>
+          </div>
         </>
       }
     >
@@ -834,7 +865,27 @@ function Glns() {
       </div>
 
       <div className="card">
-        <div className="card-header"><h2 className="card-title">Danh sách địa điểm GLN</h2></div>
+        <div className="card-header">
+          <h2 className="card-title">Danh sách địa điểm GLN</h2>
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn ghost sm" onClick={() => api.exportTableExcel({
+              title: 'Danh sach Dia diem GLN',
+              fileName: 'MiniOrigin-GLN.xlsx',
+              headers: ['Mã GLN-13', 'Tên địa điểm', 'Phân loại', 'Địa chỉ'],
+              rows: rows.map(g => [g.code, g.name, g.type, g.address || ''])
+            }).catch(e => setMsg({ ok: false, text: e.message }))}>
+              <Icon name="file" size={14} /> Xuất Excel (.xlsx)
+            </button>
+            <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
+              title: 'DANH SÁCH ĐỊA ĐIỂM CHUẨN GS1 (GLN)',
+              fileName: 'MiniOrigin-GLN.pdf',
+              headers: ['Mã GLN-13', 'Tên địa điểm', 'Phân loại', 'Địa chỉ'],
+              rows: rows.map(g => [g.code, g.name, g.type, g.address || '—'])
+            }).catch(e => setMsg({ ok: false, text: e.message }))}>
+              <Icon name="printer" size={14} /> In / Tải PDF
+            </button>
+          </div>
+        </div>
         <div className="table-wrap">
           <table>
             <thead><tr><th>Mã GLN-13</th><th>Tên địa điểm</th><th>Phân loại</th><th>Địa chỉ</th><th></th></tr></thead>

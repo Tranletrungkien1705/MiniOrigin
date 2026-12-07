@@ -14,6 +14,37 @@ async function req(path, opts = {}) {
   return { data, cache: res.headers.get('X-Cache') }
 }
 
+export async function downloadFile(url, opts = {}, fallbackName = 'export.bin') {
+  const headers = {}
+  if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    method: opts.method || 'GET',
+    headers,
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
+  })
+  if (!res.ok) {
+    let msg = `Lỗi xuất tệp HTTP ${res.status}`
+    try {
+      const data = await res.json()
+      msg = data?.error || data?.message || msg
+    } catch { /* ignore */ }
+    throw new Error(msg)
+  }
+  const blob = await res.blob()
+  const cd = res.headers.get('Content-Disposition') || ''
+  const match = cd.match(/filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i)
+  const fileName = decodeURIComponent(match?.[1] || match?.[2] || fallbackName)
+  const objUrl = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = objUrl
+  a.download = fileName
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(objUrl), 1500)
+}
+
 export const api = {
   dashboard: () => req('/dashboard'),
   ctes: () => req('/ctes'),
@@ -28,7 +59,12 @@ export const api = {
   setLotStatus: (id, status) => req(`/lots/${id}/status`, { method: 'POST', body: { status } }),
   addEvent: (id, b) => req(`/lots/${id}/events`, { method: 'POST', body: b }),
   link: (id, b) => req(`/lots/${id}/link`, { method: 'POST', body: b }),
-  trace: (code) => req(`/trace/${encodeURIComponent(code)}`)
+  trace: (code) => req(`/trace/${encodeURIComponent(code)}`),
+  exportOriginExcel: () => downloadFile(`${base}/export/origin.xlsx`, {}, 'MiniOrigin-Traceability.xlsx'),
+  exportOriginPdf: () => downloadFile(`${base}/export/origin.pdf`, {}, 'MiniOrigin-Traceability.pdf'),
+  exportLotCertificatePdf: (id) => downloadFile(`${base}/export/lots/${id}/certificate.pdf`, {}, `MiniOrigin-Certificate-${id}.pdf`),
+  exportTableExcel: (payload) => downloadFile(`${base}/export/table.xlsx`, { method: 'POST', body: payload }, payload?.fileName || 'miniorigin-table.xlsx'),
+  exportTablePdf: (payload) => downloadFile(`${base}/export/table.pdf`, { method: 'POST', body: payload }, payload?.fileName || 'miniorigin-table.pdf')
 }
 
 export const fmtDate = (s) => s ? new Date(s).toLocaleDateString('vi-VN') : '—'
