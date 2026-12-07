@@ -9,7 +9,8 @@ namespace MiniOrigin.Controllers;
 public class HomeController : Controller
 {
     // SPA React (admin) ở "/". Trang tra cứu công khai /Trace (Razor) giữ nguyên.
-    public IActionResult Index() => Redirect("/index.html");
+    public IActionResult Index([FromServices] IWebHostEnvironment env)
+        => PhysicalFile(Path.Combine(env.WebRootPath, "index.html"), "text/html; charset=utf-8");
 }
 
 public class LegacyController(IOriginService svc) : Controller
