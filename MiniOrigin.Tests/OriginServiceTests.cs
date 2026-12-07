@@ -121,4 +121,17 @@ public class OriginServiceTests
             Assert.Contains("Thửa ruộng", msg);
         }
     }
+
+    [Fact]
+    public async Task Seeder_IsIdempotent_AndSeedsCrossBorderLots()
+    {
+        var (db, _, conn) = NewSvc(); using (conn)
+        {
+            await Seeder.SeedAsync(db);
+            await Seeder.SeedAsync(db); // idempotent check
+            Assert.Equal(11, await db.Glns.CountAsync());
+            Assert.Equal(13, await db.Lots.CountAsync());
+            Assert.Equal(40, await db.Events.CountAsync());
+        }
+    }
 }
