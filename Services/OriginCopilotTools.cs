@@ -25,6 +25,7 @@ public static class OriginPlatformRegistration
         {
             opts.ConnectionString = connectionString;
             opts.SystemCode = "MiniOrigin";
+            opts.GeminiModel = VinaGeminiOpenAiClient.DefaultGeminiModel;
             opts.Persona = new VinaCopilotPersona(
                 BotName: "OriginCopilot",
                 SystemCode: "MiniOrigin",

@@ -527,7 +527,17 @@ function CteDetailDrawer({ cte, onClose, onChanged }) {
 
 /* ── FTA Agreements & HS Code PSR Master ──────────────────────────────────── */
 export function FtasHs() {
-  const [tab, setTab] = useState('ftas')
+  const [sp, setSp] = useSearchParams()
+  const initialTab = sp.get('tab') === 'hs' ? 'hs' : 'ftas'
+  const [tab, setTabState] = useState(initialTab)
+  const setTab = (next) => {
+    setTabState(next)
+    setSp({ tab: next }, { replace: true })
+  }
+  useEffect(() => {
+    const t = sp.get('tab')
+    if (t === 'ftas' || t === 'hs') setTabState(t)
+  }, [sp])
   const [ftaData, setFtaData] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
   const [hsData, setHsData] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
   const [hsQ, setHsQ] = useState('')
@@ -833,8 +843,12 @@ export function Trace() {
   const [searchParams] = useSearchParams()
   const initial = routeCode || searchParams.get('code') || 'GAO-ST25-2026-A'
   const [code, setCode] = useState(initial)
+  const [lots, setLots] = useState([])
   const [res, setRes] = useState(null)
   const [err, setErr] = useState(null)
+  const [flash, setFlash] = useState(null)
+
+  const loadLots = () => api.lots().then(r => setLots(r.data?.items || r.data || [])).catch(() => {})
 
   const doTrace = async (targetCode) => {
     const c = (targetCode ?? code).trim()
@@ -843,21 +857,68 @@ export function Trace() {
     catch (e) { setErr(e.message); setRes(null) }
   }
 
+  useEffect(() => { loadLots() }, [])
+
   useEffect(() => {
     const c = routeCode || searchParams.get('code') || 'GAO-ST25-2026-A'
     setCode(c)
     doTrace(c)
   }, [routeCode, searchParams])
 
+  const activeLot = lots.find(l => l.code === res?.code)
+  const toggleRecall = async (lock) => {
+    if (!activeLot) return
+    try {
+      const r = await api.setLotStatus(activeLot.id, lock ? 3 : 1)
+      setFlash({ ok: true, text: lock ? `Đã khóa lô ${activeLot.code} ở trạng thái THU HỒI (Recall Lock).` : `Đã mở khóa lô ${activeLot.code}.` })
+      await Promise.all([loadLots(), doTrace(activeLot.code)])
+    } catch (e) {
+      setFlash({ ok: false, text: e.message })
+    }
+  }
+
   return (
     <>
+      <Flash msg={flash} />
       <div className="card">
-        <div className="card-header"><h1 className="card-title">Tra cứu phả hệ & Chứng thực QR công khai (GS1 Digital Link)</h1></div>
-        <div className="row" style={{ alignItems: 'flex-end' }}>
-          <Field label="Nhập mã lô hoặc quét QR">
+        <div className="card-header">
+          <div>
+            <h1 className="card-title">Truy hồi Xuôi/Ngược, Phả hệ GS1 & Khóa Lô Recall (QA/QC)</h1>
+            <div className="muted">Quét mã lô để truy hồi nguyên liệu đầu vào (Backward), chuỗi sự kiện EPCIS & khóa lô thu hồi tức thời</div>
+          </div>
+          {activeLot && (
+            <div className="row" style={{ gap: 8 }}>
+              {activeLot.status !== 3 ? (
+                <button type="button" className="btn danger sm" onClick={() => toggleRecall(true)}>
+                  <Icon name="shield" size={14} /> Khóa Lô Thu hồi (Recall Lock)
+                </button>
+              ) : (
+                <button type="button" className="btn ghost sm" onClick={() => toggleRecall(false)}>
+                  Mở khóa Lô Thu hồi
+                </button>
+              )}
+              <button type="button" className="btn ghost sm" onClick={() => api.exportLotCertificatePdf(activeLot.id)}>
+                <Icon name="printer" size={14} /> Chứng nhận PDF
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="form-grid" style={{ alignItems: 'flex-end' }}>
+          <Field label="Chọn nhanh từ danh sách Lô sản xuất">
+            <select value={code} onChange={e => { setCode(e.target.value); doTrace(e.target.value) }}>
+              {lots.map(l => (
+                <option key={l.id} value={l.code}>
+                  {l.code} — {l.productName} ({l.statusText})
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Hoặc nhập mã lô / quét QR">
             <input value={code} onChange={e => setCode(e.target.value)} onKeyDown={e => e.key === 'Enter' && doTrace()} placeholder="VD: GAO-ST25-2026-A, HUB-USBC-2604" />
           </Field>
-          <button type="button" className="btn sm" onClick={() => doTrace()}><Icon name="search" size={14} /> Tra cứu phả hệ</button>
+          <div>
+            <button type="button" className="btn sm" onClick={() => doTrace()}><Icon name="search" size={14} /> Truy hồi Xuôi/Ngược</button>
+          </div>
         </div>
       </div>
       {err && <Flash msg={{ ok: false, text: err }} />}

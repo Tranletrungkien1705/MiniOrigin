@@ -603,6 +603,7 @@ function QuickEpcisModal({ onClose, onSaved }) {
 /* ── Origin Compliance BI Report ──────────────────────────────────────────── */
 export function OriginBi() {
   const [bi, setBi] = useState(null)
+  const [vnmShockPct, setVnmShockPct] = useState(0)
   const [err, setErr] = useState('')
   useEffect(() => { api.originBi().then(r => setBi(r.data)).catch(e => setErr(e.message)) }, [])
 
@@ -694,29 +695,47 @@ export function OriginBi() {
 
       <div className="card">
         <div className="card-header">
-          <h2 className="card-title">Ma trận Độ nhạy RVC & Cảnh báo rủi ro mất ưu đãi FTA</h2>
-          <span className="muted">Biên an toàn = RVC thực tế - Ngưỡng PSR (40%)</span>
+          <div>
+            <h2 className="card-title">Ma trận Độ nhạy RVC & Cảnh báo rủi ro mất ưu đãi FTA</h2>
+            <div className="muted">Biên an toàn = RVC thực tế - Ngưỡng PSR (40%) · Kéo thanh trượt Stress Test biến động giá NVL nhập khẩu VNM</div>
+          </div>
+          <div className="row" style={{ gap: 10 }}>
+            <label style={{ fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span>Shock giá VNM: <strong style={{ color: vnmShockPct > 0 ? 'var(--err)' : 'var(--brand)' }}>{vnmShockPct >= 0 ? `+${vnmShockPct}%` : `${vnmShockPct}%`}</strong></span>
+              <input type="range" min="-15" max="25" step="1" value={vnmShockPct} onChange={e => setVnmShockPct(Number(e.target.value))} style={{ width: 140 }} />
+            </label>
+            {vnmShockPct !== 0 && (
+              <button type="button" className="btn ghost xs" onClick={() => setVnmShockPct(0)}>Đặt lại 0%</button>
+            )}
+          </div>
         </div>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Số C/O</th><th>Form</th><th>Mã lô · Sản phẩm</th><th>HS Code</th><th className="right">FOB ($)</th><th className="right">VNM ($)</th><th className="right">RVC %</th><th className="right">Biên (+/-)</th><th>Đánh giá rủi ro</th><th>Trạng thái</th></tr></thead>
+            <thead><tr><th>Số C/O</th><th>Form</th><th>Mã lô · Sản phẩm</th><th>HS Code</th><th className="right">FOB ($)</th><th className="right">VNM ($)</th><th className="right">RVC {vnmShockPct !== 0 ? 'Dự phóng' : '%'}</th><th className="right">Biên (+/-)</th><th>Đánh giá rủi ro</th><th>Trạng thái</th></tr></thead>
             <tbody>
-              {(bi.rvcSensitivity || []).map(r => (
+              {(bi.rvcSensitivity || []).map(r => {
+                const fob = Number(r.fobTotalValue || 0)
+                const vnmAdj = Number(r.vnmTotalValue || 0) * (1 + vnmShockPct / 100)
+                const projRvc = vnmShockPct === 0 || fob <= 0 ? Number(r.calculatedRvcPct || 0) : Number((((fob - vnmAdj) / fob) * 100).toFixed(1))
+                const projMargin = vnmShockPct === 0 ? Number(r.marginBuffer || 0) : Number((projRvc - 40).toFixed(1))
+                const projRisk = projMargin < 0 ? 'Không đạt (<40%)' : projMargin < 3 ? 'Rủi ro cao (cận ngưỡng)' : 'An toàn'
+                return (
                 <tr key={r.id}>
                   <td className="mono" style={{ fontWeight: 600 }}>{r.coNumber}</td>
                   <td>{r.formType}</td>
                   <td><span className="mono">{r.lotCode}</span> · {r.productName}</td>
                   <td className="mono">{r.hsCode}</td>
                   <td className="right tnum">{fmtUsd(r.fobTotalValue)}</td>
-                  <td className="right tnum">{fmtUsd(r.vnmTotalValue)}</td>
-                  <td className="right tnum" style={{ fontWeight: 700 }}>{r.calculatedRvcPct}%</td>
-                  <td className="right tnum" style={{ color: r.marginBuffer < 0 ? 'var(--err)' : r.marginBuffer < 3 ? 'var(--warn)' : 'var(--ok)', fontWeight: 700 }}>
-                    {r.marginBuffer >= 0 ? `+${r.marginBuffer}%` : `${r.marginBuffer}%`}
+                  <td className="right tnum">{fmtUsd(vnmAdj)}</td>
+                  <td className="right tnum" style={{ fontWeight: 700 }}>{projRvc}%</td>
+                  <td className="right tnum" style={{ color: projMargin < 0 ? 'var(--err)' : projMargin < 3 ? 'var(--warn)' : 'var(--ok)', fontWeight: 700 }}>
+                    {projMargin >= 0 ? `+${projMargin}%` : `${projMargin}%`}
                   </td>
-                  <td><Badge text={r.riskLevel} css={r.riskLevel.includes('Không') ? 'danger' : r.riskLevel.includes('Rủi ro') ? 'warning' : 'success'} /></td>
+                  <td><Badge text={projRisk} css={projRisk.includes('Không') ? 'danger' : projRisk.includes('Rủi ro') ? 'warning' : 'success'} /></td>
                   <td><Badge text={r.statusText} css={r.statusCss} /></td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         </div>

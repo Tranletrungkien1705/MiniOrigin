@@ -1,13 +1,29 @@
-import React, { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { api, fmtUsd } from '../api'
+import React, { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { api, fmtNum, fmtUsd } from '../api'
 import { Icon, Badge, Flash, Field } from '../components/Ui'
 
 export function RvcSimulatorPage() {
   const nav = useNavigate()
-  const [tab, setTab] = useState('multi-fta')
+  const [sp, setSp] = useSearchParams()
+  const initialTab = sp.get('tab')
+  const [tab, setTabState] = useState(
+    initialTab === 'cumulation' || initialTab === 'mass-balance' ? initialTab : 'multi-fta'
+  )
+  const setTab = (next) => {
+    setTabState(next)
+    setSp({ tab: next }, { replace: true })
+  }
+  useEffect(() => {
+    const t = sp.get('tab')
+    if (t === 'multi-fta' || t === 'cumulation' || t === 'mass-balance') setTabState(t)
+  }, [sp])
   const [products, setProducts] = useState([])
   const [ftas, setFtas] = useState([])
+  const [lots, setLots] = useState([])
+  const [selectedLotId, setSelectedLotId] = useState('')
+  const [lotDetail, setLotDetail] = useState(null)
+  const [mbInput, setMbInput] = useState({ inputKg: 5000, outputKg: 4500, scrapKg: 420, vomUsd: 3400, vnmUsd: 2180, fobUsd: 5580 })
   const [msg, setMsg] = useState(null)
 
   // Multi-FTA RVC Engine state
@@ -35,17 +51,65 @@ export function RvcSimulatorPage() {
   const [simRes, setSimRes] = useState(null)
 
   useEffect(() => {
-    Promise.all([api.products(), api.ftas()]).then(([rp, rf]) => {
+    Promise.all([api.products(), api.ftas(), api.lots().catch(() => ({ data: [] }))]).then(([rp, rf, rl]) => {
       const prods = rp.data || []
+      const lotList = rl.data?.items || rl.data || []
       setProducts(prods)
       setFtas(rf.data || [])
+      setLots(lotList)
       if (prods.length > 0) {
         const first = prods[0]
         setEvalReq(prev => ({ ...prev, productId: first.id, hsCode: first.hsCode || '9405.21.90' }))
         setSimReq(prev => ({ ...prev, productId: first.id }))
       }
+      if (lotList.length > 0) {
+        setSelectedLotId(String(lotList[0].id))
+      }
     }).catch(e => setMsg({ ok: false, text: e.message }))
   }, [])
+
+  useEffect(() => {
+    if (!selectedLotId) return
+    api.lot(Number(selectedLotId)).then(r => {
+      const d = r.data
+      setLotDetail(d)
+      const outQty = Number(d?.quantity || 900)
+      const fob = Math.max(100, Number(d?.fobUnitValue || 6.2) * outQty)
+      const inQty = (d?.parents || []).length > 0 ? Math.round(outQty * 5.5) : Math.round(outQty * 1.12)
+      const scrap = Math.max(0, Math.round((inQty - outQty) * 0.15))
+      setMbInput({
+        inputKg: inQty,
+        outputKg: outQty,
+        scrapKg: scrap,
+        vomUsd: Math.round(fob * 0.62),
+        vnmUsd: Math.round(fob * 0.38),
+        fobUsd: Math.round(fob)
+      })
+    }).catch(() => {})
+  }, [selectedLotId])
+
+  const mbStats = useMemo(() => {
+    const inp = Math.max(0.01, Number(mbInput.inputKg) || 0.01)
+    const out = Math.max(0, Number(mbInput.outputKg) || 0)
+    const scrap = Math.max(0, Number(mbInput.scrapKg) || 0)
+    const diff = inp - (out + scrap)
+    const variancePct = (Math.abs(diff) / inp) * 100
+    const yieldPct = (out / inp) * 100
+    const fob = Math.max(0.01, Number(mbInput.fobUsd) || 0.01)
+    const vnm = Math.max(0, Number(mbInput.vnmUsd) || 0)
+    const vom = Math.max(0, Number(mbInput.vomUsd) || 0)
+    const rvcBuildDown = ((fob - vnm) / fob) * 100
+    const rvcBuildUp = (vom / fob) * 100
+    return {
+      diff: Number(diff.toFixed(2)),
+      variancePct: Number(variancePct.toFixed(1)),
+      yieldPct: Number(yieldPct.toFixed(1)),
+      rvcBuildDown: Number(rvcBuildDown.toFixed(1)),
+      rvcBuildUp: Number(rvcBuildUp.toFixed(1)),
+      balanced: variancePct <= 10,
+      qualified: rvcBuildDown >= 40
+    }
+  }, [mbInput])
 
   const runEval = async (customReq) => {
     const r = customReq || evalReq
@@ -138,6 +202,9 @@ export function RvcSimulatorPage() {
           </button>
           <button type="button" className={`tab-btn ${tab === 'cumulation' ? 'active' : ''}`} onClick={() => setTab('cumulation')}>
             Mô phỏng BOM & Cộng gộp Xuất xứ (Cumulation)
+          </button>
+          <button type="button" className={`tab-btn ${tab === 'mass-balance' ? 'active' : ''}`} onClick={() => setTab('mass-balance')}>
+            Cân bằng Khối lượng & VOM/VNM (B3)
           </button>
         </div>
 
@@ -239,7 +306,7 @@ export function RvcSimulatorPage() {
               </>
             )}
           </>
-        ) : (
+        ) : tab === 'cumulation' ? (
           <>
             <div className="filter-bar">
               <div className="f-item">
@@ -341,6 +408,79 @@ export function RvcSimulatorPage() {
                 </div>
               </>
             )}
+          </>
+        ) : (
+          <>
+            <div className="filter-bar">
+              <div className="f-item" style={{ minWidth: 230 }}>
+                <label>Chọn Lô sản xuất thực tế (Mass Balance)</label>
+                <select value={selectedLotId} onChange={e => setSelectedLotId(e.target.value)}>
+                  {lots.map(l => <option key={l.id} value={l.id}>{l.code} — {l.productName}</option>)}
+                </select>
+              </div>
+              <div className="f-item" style={{ maxWidth: 145 }}>
+                <label>NVL Đầu vào (kg/đv)</label>
+                <input type="number" value={mbInput.inputKg} onChange={e => setMbInput({ ...mbInput, inputKg: e.target.value })} />
+              </div>
+              <div className="f-item" style={{ maxWidth: 145 }}>
+                <label>Thành phẩm Ra (kg/đv)</label>
+                <input type="number" value={mbInput.outputKg} onChange={e => setMbInput({ ...mbInput, outputKg: e.target.value })} />
+              </div>
+              <div className="f-item" style={{ maxWidth: 135 }}>
+                <label>Hao hụt / Phế phẩm</label>
+                <input type="number" value={mbInput.scrapKg} onChange={e => setMbInput({ ...mbInput, scrapKg: e.target.value })} />
+              </div>
+              <div className="f-item" style={{ maxWidth: 145 }}>
+                <label>Giá trị VOM ($)</label>
+                <input type="number" value={mbInput.vomUsd} onChange={e => setMbInput({ ...mbInput, vomUsd: e.target.value })} />
+              </div>
+              <div className="f-item" style={{ maxWidth: 145 }}>
+                <label>Giá trị VNM ($)</label>
+                <input type="number" value={mbInput.vnmUsd} onChange={e => setMbInput({ ...mbInput, vnmUsd: e.target.value })} />
+              </div>
+              <div className="f-item" style={{ maxWidth: 145 }}>
+                <label>Tổng FOB lô ($)</label>
+                <input type="number" value={mbInput.fobUsd} onChange={e => setMbInput({ ...mbInput, fobUsd: e.target.value })} />
+              </div>
+            </div>
+
+            <div className="kpi-grid">
+              <div className="kpi">
+                <div className="kpi-top"><span className="kpi-label">Hiệu suất Thu hồi (Yield)</span></div>
+                <div className="kpi-val">{mbStats.yieldPct}%</div>
+                <div className="kpi-sub"><span>Vào {fmtNum(mbInput.inputKg)} → Ra {fmtNum(mbInput.outputKg)}</span></div>
+              </div>
+              <div className="kpi">
+                <div className="kpi-top"><span className="kpi-label">Chênh lệch Cân bằng KL</span></div>
+                <div className="kpi-val" style={{ color: mbStats.balanced ? 'var(--ok)' : 'var(--warn)' }}>{mbStats.diff} ({mbStats.variancePct}%)</div>
+                <div className="kpi-sub"><span>{mbStats.balanced ? 'Đạt chuẩn kiểm toán C/O' : 'Cần rà soát định mức hao hụt'}</span></div>
+              </div>
+              <div className="kpi">
+                <div className="kpi-top"><span className="kpi-label">RVC Build-Down (Ngưỡng &ge;40%)</span></div>
+                <div className="kpi-val" style={{ color: mbStats.qualified ? 'var(--ok)' : 'var(--err)' }}>{mbStats.rvcBuildDown}%</div>
+                <div className="kpi-sub"><span>Build-Up (VOM/FOB): {mbStats.rvcBuildUp}%</span></div>
+              </div>
+              <div className="kpi">
+                <div className="kpi-top"><span className="kpi-label">Kết luận Kỹ thuật (B3)</span></div>
+                <div className="kpi-val" style={{ fontSize: 16 }}>
+                  <Badge text={mbStats.qualified && mbStats.balanced ? 'ĐỦ ĐIỀU KIỆN NỘP C/O' : 'CẦN BỔ SUNG / TĂNG VOM'} css={mbStats.qualified && mbStats.balanced ? 'success' : 'warning'} />
+                </div>
+                <div className="kpi-sub"><span>Lô: {lotDetail?.code || '—'} · {(lotDetail?.parents || []).length} lô cha</span></div>
+              </div>
+            </div>
+
+            <div className="row" style={{ gap: 8, marginTop: 8 }}>
+              <button type="button" className="btn sm" onClick={() => {
+                setEvalReq(prev => ({ ...prev, fobTotal: mbInput.fobUsd, vnmTotal: mbInput.vnmUsd, vomTotal: mbInput.vomUsd }))
+                setTab('multi-fta')
+                runEval({ ...evalReq, fobTotal: mbInput.fobUsd, vnmTotal: mbInput.vnmUsd, vomTotal: mbInput.vomUsd })
+              }}>
+                <Icon name="sliders" size={14} /> Đưa số liệu này sang Đánh giá Đa FTA
+              </button>
+              <button type="button" className="btn ghost sm" onClick={() => nav('/co-certificates')}>
+                <Icon name="cert" size={14} /> Sang B4 · Duyệt 4 mắt & Nộp C/O
+              </button>
+            </div>
           </>
         )}
       </div>

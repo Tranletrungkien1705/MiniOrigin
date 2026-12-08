@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, fmtDate, fmtDateTime, fmtUsd, fmtNum, GLNTYPES, LOTSTATUSES, BIZ_STEPS, parseKde } from '../api'
 import { Icon, Badge, Flash, Field, Modal, Drawer, QrImg, Pager } from '../components/Ui'
+import { VinaWorkflowMap } from '../vinacore-ui/index.js'
 
 export function Dashboard() {
   const nav = useNavigate()
@@ -9,13 +10,42 @@ export function Dashboard() {
   const [bi, setBi] = useState(null)
   const [lots, setLots] = useState([])
   const [glns, setGlns] = useState([])
+  const [meta, setMeta] = useState({ ftas: 6, hsCodes: 0, products: 0, pendingCo: 0, coDebt: 0, overdueDebt: 0 })
   const [openLotId, setOpenLotId] = useState(null)
 
   const load = async () => {
-    const [rd, rl, rg, rbi] = await Promise.all([api.dashboard(), api.lots(), api.glns(), api.originBi()])
+    const [rd, rl, rg, rbi, rf, rh, rp, rco, rcus] = await Promise.all([
+      api.dashboard(),
+      api.lots(),
+      api.glns(),
+      api.originBi(),
+      api.ftas().catch(() => ({ data: [] })),
+      api.hsCodes().catch(() => ({ data: [] })),
+      api.products().catch(() => ({ data: [] })),
+      api.cos().catch(() => ({ data: [] })),
+      api.customs().catch(() => ({ data: [] }))
+    ])
     setD(rd.data); setLots(rl.data); setGlns(rg.data); setBi(rbi.data)
+    const ftaList = rf.data?.items || rf.data || []
+    const hsList = rh.data?.items || rh.data || []
+    const prodList = rp.data?.items || rp.data || []
+    const coList = rco.data?.items || rco.data || []
+    const cusList = rcus.data?.items || rcus.data || []
+    setMeta({
+      ftas: rf.data?.totalCount ?? ftaList.length,
+      hsCodes: rh.data?.totalCount ?? hsList.length,
+      products: rp.data?.totalCount ?? prodList.length,
+      pendingCo: coList.filter(c => c.status < 4).length,
+      coDebt: cusList.filter(x => x.coDebtStatus !== 'Cleared').length,
+      overdueDebt: cusList.filter(x => x.coDebtStatus === 'Overdue').length
+    })
   }
-  useEffect(() => { load() }, [])
+  useEffect(() => {
+    load()
+    const onRefresh = () => load()
+    window.addEventListener('miniorigin-refresh', onRefresh)
+    return () => window.removeEventListener('miniorigin-refresh', onRefresh)
+  }, [])
 
   if (!d) return <div className="card muted">Đang tải dữ liệu tổng quan…</div>
 
@@ -34,8 +64,89 @@ export function Dashboard() {
     count: glns.filter(g => g.typeCode === idx).length
   }))
 
+  const recalledCount = lots.filter(l => l.status === 3).length
+  const workflowSteps = [
+    {
+      id: 'b1', stepNo: 1, phase: 'input',
+      title: 'Hiệp định 6 FTA, Mã HS & Quy tắc PSR',
+      subtitle: 'Cấu hình 6 FTA, biểu thuế MFN/FTA, hạn ngạch TRQ & quy tắc PSR',
+      role: 'Xuất nhập khẩu',
+      count: `${meta.ftas} FTA · ${meta.hsCodes} HS`,
+      status: 'ok',
+      to: '/masters/ftas?tab=ftas'
+    },
+    {
+      id: 'b2', stepNo: 2, phase: 'input',
+      title: 'Định mức BOM & Nguyên liệu VOM/VNM',
+      subtitle: 'Khai báo GTIN-14, cấu phần NVL nội địa VOM & nhập khẩu VNM',
+      role: 'Sản xuất',
+      count: meta.products,
+      countLabel: 'BOM SP',
+      status: 'ok',
+      to: '/products'
+    },
+    {
+      id: 'b3', stepNo: 3, phase: 'process',
+      title: 'Cân bằng Khối lượng & Tính RVC >=40%',
+      subtitle: 'Cân bằng khối lượng vào/ra, cộng gộp FTA & mô phỏng Build-Down/Up',
+      role: 'Kỹ thuật',
+      count: `${bi?.summary?.avgRvcPct ?? 0}%`,
+      countLabel: 'RVC TB',
+      status: (bi?.summary?.avgRvcPct ?? 0) >= 40 ? 'ok' : 'warn',
+      to: '/rvc-simulator?tab=mass-balance'
+    },
+    {
+      id: 'b4', stepNo: 4, phase: 'approve',
+      title: 'Kiểm duyệt 4 mắt & Nộp C/O (ECOSYS)',
+      subtitle: 'Xác minh HS Code, duyệt 4 mắt, cấp Form E/D & xuất XML ECOSYS',
+      role: 'Kiểm soát',
+      count: meta.pendingCo,
+      countLabel: 'hồ sơ chờ',
+      pendingCount: meta.pendingCo,
+      status: meta.pendingCo > 0 ? 'warn' : 'ok',
+      to: '/co-certificates'
+    },
+    {
+      id: 'b5', stepNo: 5, phase: 'process',
+      title: 'Quản lý Lô & Nợ C/O 30 ngày VNACCS',
+      subtitle: 'Theo dõi phân luồng Xanh/Vàng/Đỏ, thanh khoản nợ C/O 30 ngày',
+      role: 'Hải quan',
+      count: meta.coDebt,
+      countLabel: 'nợ C/O',
+      pendingCount: meta.coDebt,
+      status: meta.overdueDebt > 0 ? 'danger' : meta.coDebt > 0 ? 'warn' : 'ok',
+      to: '/customs'
+    },
+    {
+      id: 'b6', stepNo: 6, phase: 'finance',
+      title: 'Truy hồi Xuôi/Ngược & Khóa Lô Recall',
+      subtitle: 'Truy vết phả hệ EPCIS SHA-256, cảnh báo lô cha & khóa thu hồi',
+      role: 'QA/QC',
+      count: recalledCount > 0 ? `${recalledCount} thu hồi` : `${d.events} EPCIS`,
+      status: recalledCount > 0 ? 'danger' : 'ok',
+      to: '/trace'
+    },
+    {
+      id: 'b7', stepNo: 7, phase: 'done',
+      title: 'Tiết kiệm Thuế FTA & Độ nhạy RVC',
+      subtitle: 'Phân tích thuế NK tiết kiệm, độ nhạy RVC khi giá VNM biến động',
+      role: 'Quản lý',
+      count: fmtUsd(bi?.summary?.totalDutySaved ?? 0),
+      status: 'ok',
+      to: '/reports'
+    }
+  ]
+
   return (
     <>
+      <VinaWorkflowMap
+        title="Bản đồ Luồng C/O FTA & Truy xuất Nguồn gốc (7 Bước)"
+        subtitle="Lọc theo vai trò phụ trách hoặc nhấp 1 chạm để đi thẳng tới màn hình/tab nghiệp vụ thực tế."
+        steps={workflowSteps}
+        activeStepId="b1"
+        onSelectStep={(step) => step?.to && nav(step.to)}
+      />
+
       <div className="kpi-grid">
         <div className="kpi">
           <div className="kpi-top"><span className="kpi-label">Tổng lô sản xuất</span><div className="kpi-icon"><Icon name="box" size={17} /></div></div>

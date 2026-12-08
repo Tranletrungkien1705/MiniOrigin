@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { Icon, Modal } from './components/Ui'
-import { VinaCopilotDrawer, VinaConsentCheckbox, submitVinaConsent } from './vinacore-ui/index.js'
+import { VinaWorkflowMap, VinaCopilotDrawer, VinaConsentCheckbox, submitVinaConsent } from './vinacore-ui/index.js'
 import { Dashboard, Lots } from './pages/DashboardLots'
 import { CoCertificates, EpcisTimeline, OriginBi } from './pages/CoEpcisBi'
 import { Products, Glns, Ctes, FtasHs, Orgs, Trace } from './pages/MastersTrace'
@@ -12,35 +12,48 @@ import { CustomsPage } from './pages/CustomsPage'
 const MODULES = [
   {
     key: 'overview', label: 'Tổng quan & BI', icon: 'dash', path: '/',
-    match: (p) => p === '/' || p.startsWith('/reports'),
+    match: (p) => p === '/' || p.startsWith('/reports') || p.startsWith('/masters/orgs'),
     subs: [
-      { to: '/', label: 'Bảng điều khiển', icon: 'dash', end: true, group: 'Điều hành' },
-      { to: '/reports', label: 'Báo cáo Compliance BI', icon: 'bar', group: 'Điều hành' }
+      { to: '/', label: 'Tổng quan Luồng C/O FTA', icon: 'dash', end: true, group: 'Tầng 4 · BI & Quản trị (B7)' },
+      { to: '/reports', label: 'Tiết kiệm Thuế & Độ nhạy RVC', icon: 'bar', group: 'Tầng 4 · BI & Quản trị (B7)' },
+      { to: '/masters/orgs', label: 'Tổ chức / Multi-Tenant', icon: 'org', group: 'Tầng 4 · BI & Quản trị (B7)' }
     ]
   },
   {
-    key: 'trace', label: 'Truy xuất & C/O FTA', icon: 'cert', path: '/co-certificates',
-    match: (p) => p.startsWith('/lots') || p.startsWith('/co-certificates') || p.startsWith('/rvc-simulator') || p.startsWith('/customs') || p.startsWith('/epcis') || p.toLowerCase().startsWith('/trace'),
+    key: 'catalog', label: 'Đầu vào FTA & BOM', icon: 'list', path: '/masters/ftas',
+    match: (p) => p.startsWith('/masters/ftas') || p.startsWith('/products') || p.startsWith('/glns'),
     subs: [
-      { to: '/co-certificates', label: 'C/O Form E / Form D', icon: 'cert', group: 'Nghiệp vụ cốt lõi' },
-      { to: '/rvc-simulator', label: 'RVC & Cộng gộp FTA', icon: 'sliders', group: 'Nghiệp vụ cốt lõi' },
-      { to: '/customs', label: 'Hải quan & Nợ C/O', icon: 'shield', group: 'Nghiệp vụ cốt lõi' },
-      { to: '/lots', label: 'Lô sản xuất & Phả hệ', icon: 'box', group: 'Nghiệp vụ cốt lõi' },
-      { to: '/epcis', label: 'Chuỗi sự kiện EPCIS', icon: 'activity', group: 'Nghiệp vụ cốt lõi' },
-      { to: '/trace', label: 'Tra cứu & QR công khai', icon: 'search', group: 'Công khai' }
+      { to: '/masters/ftas', label: 'B1 · 6 FTA, Mã HS & PSR', icon: 'globe', group: 'Tầng 1 · Chuẩn bị & Danh mục (B1–B2)' },
+      { to: '/products', label: 'B2 · Định mức BOM & VOM/VNM', icon: 'tag', group: 'Tầng 1 · Chuẩn bị & Danh mục (B1–B2)' },
+      { to: '/glns', label: 'Địa điểm GS1 (GLN-13)', icon: 'pin', group: 'Tầng 1 · Chuẩn bị & Danh mục (B1–B2)' }
     ]
   },
   {
-    key: 'catalog', label: 'Danh mục GS1 & Master', icon: 'list', path: '/products',
-    match: (p) => p.startsWith('/ctes') || p.startsWith('/glns') || p.startsWith('/products') || p.startsWith('/masters'),
+    key: 'ops', label: 'RVC, C/O & Hải quan', icon: 'cert', path: '/co-certificates',
+    match: (p) => p.startsWith('/rvc-simulator') || p.startsWith('/co-certificates') || p.startsWith('/customs') || p.startsWith('/lots'),
     subs: [
-      { to: '/products', label: 'Sản phẩm & BOM', icon: 'tag', group: 'Danh mục GS1' },
-      { to: '/glns', label: 'Địa điểm (GLN-13)', icon: 'pin', group: 'Danh mục GS1' },
-      { to: '/ctes', label: 'Sự kiện (CTE & KDE)', icon: 'list', group: 'Danh mục GS1' },
-      { to: '/masters/ftas', label: 'FTA & HS Code (PSR)', icon: 'globe', group: 'Quy tắc & Tenant' },
-      { to: '/masters/orgs', label: 'Tổ chức / Multi-Tenant', icon: 'org', group: 'Quy tắc & Tenant' }
+      { to: '/rvc-simulator', label: 'B3 · Cân bằng KL & RVC ≥40%', icon: 'sliders', group: 'Tầng 2 · Xử lý RVC & C/O (B3–B5)' },
+      { to: '/co-certificates', label: 'B4 · Duyệt 4 mắt & C/O ECOSYS', icon: 'cert', group: 'Tầng 2 · Xử lý RVC & C/O (B3–B5)' },
+      { to: '/customs', label: 'B5 · Hải quan & Nợ C/O 30d', icon: 'shield', group: 'Tầng 2 · Xử lý RVC & C/O (B3–B5)' },
+      { to: '/lots', label: 'Quản lý Lô & Phả hệ GS1', icon: 'box', group: 'Tầng 2 · Xử lý RVC & C/O (B3–B5)' }
+    ]
+  },
+  {
+    key: 'trace', label: 'Truy hồi & Recall', icon: 'search', path: '/trace',
+    match: (p) => p.startsWith('/epcis') || p.startsWith('/ctes') || p.toLowerCase().startsWith('/trace'),
+    subs: [
+      { to: '/trace', label: 'B6 · Truy hồi & Khóa Lô Recall', icon: 'search', group: 'Tầng 3 · Truy hồi QA/QC & EPCIS (B6)' },
+      { to: '/epcis', label: 'Chuỗi sự kiện EPCIS Hash', icon: 'activity', group: 'Tầng 3 · Truy hồi QA/QC & EPCIS (B6)' },
+      { to: '/ctes', label: 'Chuẩn Sự kiện (CTE & KDE)', icon: 'list', group: 'Tầng 3 · Truy hồi QA/QC & EPCIS (B6)' }
     ]
   }
+]
+
+const SIDEBAR_TIERS = [
+  ...MODULES[1].subs,
+  ...MODULES[2].subs,
+  ...MODULES[3].subs,
+  ...MODULES[0].subs
 ]
 
 const ALL_SUBS = MODULES.flatMap(m => m.subs)
@@ -108,7 +121,7 @@ function Layout({ orgState, reloadOrgs }) {
     return q ? all.filter(x => x.label.toLowerCase().includes(q) || x.cat.toLowerCase().includes(q)) : all
   }, [cmdQ])
 
-  const filteredSubs = ALL_SUBS.filter(s => !subFilter || s.label.toLowerCase().includes(subFilter.toLowerCase()))
+  const filteredSubs = SIDEBAR_TIERS.filter(s => !subFilter || `${s.label} ${s.group}`.toLowerCase().includes(subFilter.toLowerCase()))
 
   const handleOrgSwitch = async (id) => {
     await api.switchOrg(id)
@@ -296,7 +309,9 @@ function Layout({ orgState, reloadOrgs }) {
         key={originRole}
         botName="OriginCopilot"
         roleLabel={originRole}
-        welcomeMessage="Xin chào! Tôi là OriginCopilot — trợ lý Xuất nhập khẩu & Hải quan của MiniOrigin. Hãy hỏi đánh giá RVC đa FTA (ATIGA/ACFTA/EVFTA), tra cứu thuế HS Code, nợ C/O 30 ngày hoặc tạo hồ sơ C/O nháp (có Thẻ Xác Nhận)."
+        providerLabel="Gemini 3.5 Flash"
+        welcomeMessage="Xin chào! Tôi là OriginCopilot (Gemini 3.5 Flash AI v1.2.0) — trợ lý Xuất nhập khẩu & Hải quan của MiniOrigin. Hãy hỏi đánh giá RVC đa FTA (ATIGA/ACFTA/EVFTA), tra cứu thuế HS Code, nợ C/O 30 ngày hoặc tạo hồ sơ C/O nháp (có Thẻ Xác Nhận)."
+        onActionConfirmed={() => window.dispatchEvent(new CustomEvent('miniorigin-refresh'))}
         suggestedPrompts={[
           'Kiểm tra quy tắc RVC đa FTA (ATIGA, ACFTA, EVFTA) cho sản phẩm SP-DEN-01',
           'Tra cứu biểu thuế và hạn ngạch mã HS Code',
