@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
-import { Icon } from './components/Ui'
+import { Icon, Modal } from './components/Ui'
+import { VinaCopilotDrawer, VinaConsentCheckbox, submitVinaConsent } from './vinacore-ui/index.js'
 import { Dashboard, Lots } from './pages/DashboardLots'
 import { CoCertificates, EpcisTimeline, OriginBi } from './pages/CoEpcisBi'
 import { Products, Glns, Ctes, FtasHs, Orgs, Trace } from './pages/MastersTrace'
@@ -52,6 +53,24 @@ function Layout({ orgState, reloadOrgs }) {
   const [subFilter, setSubFilter] = useState('')
   const [cmdOpen, setCmdOpen] = useState(false)
   const [cmdQ, setCmdQ] = useState('')
+  const [originRole, setOriginRole] = useState('Xuất nhập khẩu')
+  const [consentOpen, setConsentOpen] = useState(false)
+  const [consentEmail, setConsentEmail] = useState('xnk@miniorigin.vn')
+  const [consentName, setConsentName] = useState('Chuyên viên Xuất nhập khẩu')
+  const [consentVal, setConsentVal] = useState({ consentProfileAndLogin: false, consentPreferencesAndAiHistory: true })
+  const [consentMsg, setConsentMsg] = useState('')
+
+  const syncWorkspaceRole = async (nextRole) => {
+    setOriginRole(nextRole)
+    await fetch('/api/v1/auth/workspace-session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ role: nextRole, fullName: consentName, email: consentEmail })
+    }).catch(() => {})
+  }
+
+  useEffect(() => { syncWorkspaceRole(originRole) }, [])
 
   useEffect(() => { setMobileNavOpen(false) }, [loc.pathname])
 
@@ -184,6 +203,20 @@ function Layout({ orgState, reloadOrgs }) {
               <strong>{activeSub?.label}</strong>
             </div>
             <div className="row" style={{ gap: 8 }}>
+              <select
+                aria-label="Vai trò phiên làm việc"
+                value={originRole}
+                onChange={e => syncWorkspaceRole(e.target.value)}
+                style={{ width: 'auto', padding: '4px 8px', fontSize: 12, fontWeight: 600 }}
+              >
+                <option value="Xuất nhập khẩu">Vai trò: Xuất nhập khẩu</option>
+                <option value="Hải quan">Vai trò: Hải quan</option>
+                <option value="Admin">Vai trò: Admin</option>
+                <option value="Guest">Vai trò: Guest</option>
+              </select>
+              <button type="button" className="btn ghost sm" onClick={() => { setConsentMsg(''); setConsentOpen(true) }}>
+                <Icon name="shield" size={14} /> NĐ 13/2023
+              </button>
               <button type="button" className="btn ghost sm" onClick={() => api.exportOriginExcel().catch(e => alert(e.message))}>
                 <Icon name="file" size={14} /> Xuất Excel (.xlsx)
               </button>
@@ -203,6 +236,74 @@ function Layout({ orgState, reloadOrgs }) {
           </div>
         </main>
       </div>
+
+      {consentOpen && (
+        <Modal
+          title="Quyền riêng tư & Đồng thuận Dữ liệu (NĐ 13/2023)"
+          onClose={() => setConsentOpen(false)}
+          footer={
+            <>
+              <button type="button" className="btn gray sm" onClick={() => setConsentOpen(false)}>Đóng</button>
+              <button
+                type="button"
+                className="btn sm"
+                disabled={!consentVal.consentProfileAndLogin || !consentEmail.trim() || !consentName.trim()}
+                onClick={async () => {
+                  try {
+                    const saved = await submitVinaConsent('', {
+                      userId: consentEmail.trim(),
+                      email: consentEmail.trim(),
+                      fullName: consentName.trim(),
+                      role: originRole,
+                      systemCode: 'MiniOrigin',
+                      consentProfileAndLogin: consentVal.consentProfileAndLogin,
+                      consentPreferencesAndAiHistory: consentVal.consentPreferencesAndAiHistory
+                    })
+                    setConsentMsg(`Đã lưu xác nhận đồng thuận NĐ 13/2023 (v${saved.policyVersion || '2026.1'}).`)
+                  } catch (ex) {
+                    setConsentMsg(ex?.message || 'Lỗi lưu đồng thuận.')
+                  }
+                }}
+              >
+                Lưu đồng thuận
+              </button>
+            </>
+          }
+        >
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div className="form-grid">
+              <div>
+                <label>Họ và tên *</label>
+                <input value={consentName} onChange={e => setConsentName(e.target.value)} required />
+              </div>
+              <div>
+                <label>Email công việc *</label>
+                <input type="email" value={consentEmail} onChange={e => setConsentEmail(e.target.value)} required />
+              </div>
+            </div>
+            {consentMsg && <div className="flash ok" role="status"><span>{consentMsg}</span></div>}
+            <VinaConsentCheckbox
+              consentProfileAndLogin={consentVal.consentProfileAndLogin}
+              consentPreferencesAndAiHistory={consentVal.consentPreferencesAndAiHistory}
+              onChange={setConsentVal}
+              showError={!consentVal.consentProfileAndLogin}
+            />
+          </div>
+        </Modal>
+      )}
+
+      <VinaCopilotDrawer
+        key={originRole}
+        botName="OriginCopilot"
+        roleLabel={originRole}
+        welcomeMessage="Xin chào! Tôi là OriginCopilot — trợ lý Xuất nhập khẩu & Hải quan của MiniOrigin. Hãy hỏi đánh giá RVC đa FTA (ATIGA/ACFTA/EVFTA), tra cứu thuế HS Code, nợ C/O 30 ngày hoặc tạo hồ sơ C/O nháp (có Thẻ Xác Nhận)."
+        suggestedPrompts={[
+          'Kiểm tra quy tắc RVC đa FTA (ATIGA, ACFTA, EVFTA) cho sản phẩm SP-DEN-01',
+          'Tra cứu biểu thuế và hạn ngạch mã HS Code',
+          'Danh sách tờ khai hải quan đang nợ C/O 30 ngày',
+          'Tạo hồ sơ C/O nháp Form E (ACFTA) cho lô GAO-ST25-2026-A xuất sang CN'
+        ]}
+      />
 
       {cmdOpen && (
         <div className="modal-bg" onClick={() => setCmdOpen(false)}>

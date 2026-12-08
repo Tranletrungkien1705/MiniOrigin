@@ -1,9 +1,12 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using MiniOrigin.Data;
 using MiniOrigin.Models;
 using MiniOrigin.Services;
 using Serilog;
+using VinaCore.Core.Consent;
+using VinaCore.Core.Copilot;
 
 LowMemPdfWriter.EnsureFontResolver();
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
@@ -24,6 +27,7 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IOriginService, OriginService>();
 builder.Services.AddScoped<IOriginExportService, OriginExportService>();
+builder.Services.AddMiniOriginVinaPlatform(conn);
 builder.Services.AddSingleton<StartupSeedState>();
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
@@ -189,7 +193,29 @@ app.MapPost("/api/import/lots", async (List<ImportLotDto> rows, AppDbContext db,
     return Results.Ok(new { added, skipped, total = added + skipped });
 });
 
+app.MapPost("/api/v1/auth/workspace-session", (
+    OriginWorkspaceReq req,
+    HttpContext http,
+    IDataProtectionProvider dp) =>
+{
+    var role = string.IsNullOrWhiteSpace(req.Role) ? "Xuất nhập khẩu" : req.Role.Trim();
+    var userId = string.IsNullOrWhiteSpace(req.UserId) ? $"origin-{role.ToLowerInvariant().Replace(" ", "-")}" : req.UserId.Trim();
+    var fullName = string.IsNullOrWhiteSpace(req.FullName) ? $"Chuyên viên {role}" : req.FullName.Trim();
+    var token = OriginActorAuth.ProtectSessionCookie(dp, userId, req.Email, fullName, role);
+    http.Response.Cookies.Append(OriginActorAuth.SessionCookieName, token, new CookieOptions
+    {
+        HttpOnly = true,
+        SameSite = SameSiteMode.Lax,
+        Secure = http.Request.IsHttps,
+        Path = "/",
+        Expires = DateTimeOffset.UtcNow.AddHours(12)
+    });
+    return Results.Ok(new { ok = true, userId, fullName, role, roles = OriginActorAuth.MapRole(role) });
+});
+
 app.MapControllers();
+app.MapVinaConsentEndpoints();
+app.MapVinaCopilotEndpoints("/api/v1/copilot", OriginActorAuth.ResolveActor);
 app.MapFallbackToFile("index.html");
 app.Run();
 
@@ -197,6 +223,7 @@ record RegisterOrgDto(string Name);
 record ImportGlnDto(string? Code, string? Name, string? Address);
 record ImportOriginProdDto(string? Code, string? Name, string? Unit);
 record ImportLotDto(string? Code, string? ProductCode, string? ProductName, string? GlnCode);
+record OriginWorkspaceReq(string? UserId, string? Email, string? FullName, string? Role);
 
 sealed class StartupSeedState
 {
