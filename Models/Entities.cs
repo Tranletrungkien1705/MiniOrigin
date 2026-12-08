@@ -173,6 +173,14 @@ public class HsCodeMaster : IOrgOwned
     public string Heading4 { get; set; } = "";
     public decimal MfnTaxRatePct { get; set; } = 15m;
     public decimal FtaTaxRatePct { get; set; } = 0m;
+    public decimal AtigaTaxPct { get; set; } = 0m;
+    public decimal AcftaTaxPct { get; set; } = 0m;
+    public decimal AkftaTaxPct { get; set; } = 0m;
+    public decimal EvftaTaxPct { get; set; } = 5m;
+    public bool HasTariffQuota { get; set; }
+    public decimal QuotaVolumeTon { get; set; }
+    public decimal QuotaUsedTon { get; set; }
+    public string? ImportControlNote { get; set; }
     public string PsrRule { get; set; } = "RVC(40%) or CTH";
     public decimal RvcMinPct { get; set; } = 40m;
     public bool IsActive { get; set; } = true;
@@ -227,5 +235,33 @@ public class CoCertificate : IOrgOwned
     public DateTime? IssuedAt { get; set; }
     public string? RejectionReason { get; set; }
     public string? Notes { get; set; }
+    public string DossierChecklistJson { get; set; } = "{}";
+    public string? VerificationHash { get; set; }
+    public decimal RvcBuildUpPct { get; set; }
+    public bool CumulationApplied { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+// Tờ khai Hải quan VNACCS & Theo dõi Nợ C/O (30 ngày)
+public class CustomsDeclaration : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string DeclNo { get; set; } = "";
+    public string PortName { get; set; } = "Cảng Cát Lái";
+    public string ChannelColor { get; set; } = "Green";      // Green, Yellow, Red
+    public int? CoCertificateId { get; set; }
+    public CoCertificate? CoCertificate { get; set; }
+    public string? CoNumber { get; set; }
+    public string HsCode { get; set; } = "";
+    public string ProductSummary { get; set; } = "";
+    public decimal FobValueUsd { get; set; }
+    public decimal MfnDutyUsd { get; set; }
+    public decimal FtaDutyUsd { get; set; }
+    public decimal DutySavedUsd { get; set; }
+    public string CoDebtStatus { get; set; } = "Cleared";    // Cleared, PendingCO, Overdue
+    public DateTime? CoDueDate { get; set; }
+    public DateTime RegisteredAt { get; set; } = DateTime.UtcNow;
+    public DateTime? ClearedAt { get; set; }
+    public string? Notes { get; set; }
 }

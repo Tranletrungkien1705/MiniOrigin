@@ -183,6 +183,7 @@ public static class Seeder
         {
             ("ACFTA", "Hiệp định Thương mại Hàng hóa ASEAN - Trung Quốc", "Form E", 40m, 10m, 12, "VN,CN,TH,MY,ID,SG,PH,KH,LA,MM,BN"),
             ("ATIGA", "Hiệp định Thương mại Hàng hóa ASEAN", "Form D", 40m, 10m, 12, "VN,TH,MY,ID,SG,PH,KH,LA,MM,BN"),
+            ("AKFTA", "Hiệp định Thương mại Tự do ASEAN - Hàn Quốc", "Form AK", 40m, 10m, 12, "VN,KR,TH,MY,ID,SG,PH,KH,LA,MM,BN"),
             ("RCEP", "Hiệp định Đối tác Kinh tế Toàn diện Khu vực", "Form RCEP", 40m, 10m, 12, "VN,CN,JP,KR,AU,NZ,ASEAN"),
             ("EVFTA", "Hiệp định Thương mại Tự do Việt Nam - EU", "EUR.1 / REX", 45m, 10m, 12, "VN,EU-27"),
             ("VKFTA", "Hiệp định Thương mại Tự do Việt Nam - Hàn Quốc", "Form VK", 40m, 10m, 12, "VN,KR")
@@ -200,29 +201,42 @@ public static class Seeder
         }
         if (ftaAdded) await db.SaveChangesAsync();
 
-        // Backfill HS Codes
-        var hsSpecs = new (string Code, string Desc, decimal Mfn, decimal Fta, string Psr, decimal RvcMin)[]
+        // Backfill HS Codes + Multi-FTA Tariffs & Quota
+        var hsSpecs = new (string Code, string Desc, decimal Mfn, decimal Fta, decimal Atiga, decimal Acfta, decimal Akfta, decimal Evfta, bool Quota, decimal QuotaVol, decimal QuotaUsed, string? Note, string Psr, decimal RvcMin)[]
         {
-            ("9405.21.90", "Đèn điện LED gắn bàn/màn hình", 15m, 0m, "RVC(40%) or CTH", 40m),
-            ("8517.62.49", "Thiết bị chuyển mạch / Hub USB-C truyền dữ liệu", 12m, 0m, "RVC(40%) or CTSH", 40m),
-            ("9617.00.10", "Bình giữ nhiệt chân không inox", 25m, 0m, "RVC(40%)", 40m),
-            ("8708.30.90", "Bộ má phanh gốm & cụm phanh ô tô", 20m, 5m, "RVC(40%) or CTH", 40m),
-            ("8421.23.19", "Bộ lọc dầu / lọc gió động cơ đốt trong", 15m, 0m, "RVC(40%)", 40m),
-            ("0901.11.10", "Cà phê Arabica chưa rang, chưa khử caffeine", 15m, 0m, "WO (Xuất xứ thuần túy)", 40m),
-            ("0810.90.92", "Thanh long tươi xuất khẩu", 20m, 0m, "WO (Xuất xứ thuần túy)", 40m),
-            ("7326.90.99", "Giá đỡ kim loại công thái học", 18m, 0m, "RVC(40%) or CTH", 40m),
-            ("8507.10.95", "Bình ắc quy chì-axit / AGM khởi động", 20m, 5m, "RVC(40%)", 40m),
-            ("1006.30.99", "Gạo thơm ST25 xát trắng đóng túi", 40m, 0m, "WO (Xuất xứ thuần túy)", 40m)
+            ("9405.21.90", "Đèn điện LED gắn bàn/màn hình", 15m, 0m, 0m, 0m, 0m, 3.7m, false, 0m, 0m, "Kiểm tra hiệu suất năng lượng TCVN", "RVC(40%) or CTH", 40m),
+            ("8517.62.49", "Thiết bị chuyển mạch / Hub USB-C truyền dữ liệu", 12m, 0m, 0m, 0m, 0m, 0m, false, 0m, 0m, "Hợp quy ICT Bộ TT&TT (nếu có RF)", "RVC(40%) or CTSH", 40m),
+            ("9617.00.10", "Bình giữ nhiệt chân không inox", 25m, 0m, 0m, 0m, 0m, 5m, false, 0m, 0m, "ATTP tiếp xúc thực phẩm QCVN 12-3", "RVC(40%)", 40m),
+            ("8708.30.90", "Bộ má phanh gốm & cụm phanh ô tô", 20m, 5m, 0m, 5m, 0m, 4.5m, false, 0m, 0m, "ECE-R90 / QCVN phụ tùng an toàn", "RVC(40%) or CTH", 40m),
+            ("8421.23.19", "Bộ lọc dầu / lọc gió động cơ đốt trong", 15m, 0m, 0m, 0m, 0m, 2.5m, false, 0m, 0m, null, "RVC(40%)", 40m),
+            ("0901.11.10", "Cà phê Arabica chưa rang, chưa khử caffeine", 15m, 0m, 0m, 0m, 0m, 0m, false, 0m, 0m, "Kiểm dịch thực vật + EUDR Geolocation", "WO (Xuất xứ thuần túy)", 40m),
+            ("0810.90.92", "Thanh long tươi xuất khẩu", 20m, 0m, 0m, 0m, 5m, 0m, false, 0m, 0m, "Kiểm dịch thực vật GlobalGAP", "WO (Xuất xứ thuần túy)", 40m),
+            ("7326.90.99", "Giá đỡ kim loại công thái học", 18m, 0m, 0m, 0m, 0m, 2.7m, true, 12000m, 7850m, "Theo dõi hạn ngạch thép gia công EU Safeguard", "RVC(40%) or CTH", 40m),
+            ("8507.10.95", "Bình ắc quy chì-axit / AGM khởi động", 20m, 5m, 0m, 5m, 5m, 5m, false, 0m, 0m, "Hàng nguy hiểm UN2794 / MSDS", "RVC(40%)", 40m),
+            ("1006.30.99", "Gạo thơm ST25 xát trắng đóng túi", 40m, 0m, 0m, 5m, 5m, 0m, true, 80000m, 54200m, "Hạn ngạch TRQ EU 80.000 tấn/năm (thuế 0%)", "WO (Xuất xứ thuần túy)", 40m)
         };
         var hsMap = (await db.HsCodes.IgnoreQueryFilters().Where(h => h.OrgId == orgId).ToListAsync())
             .ToDictionary(h => h.HsCode, StringComparer.OrdinalIgnoreCase);
         bool hsAdded = false;
-        foreach (var (code, desc, mfn, fta, psr, rvcMin) in hsSpecs)
+        foreach (var (code, desc, mfn, fta, atiga, acfta, akfta, evfta, quota, qVol, qUsed, ctrlNote, psr, rvcMin) in hsSpecs)
         {
-            if (!hsMap.ContainsKey(code))
+            if (!hsMap.TryGetValue(code, out var exHs))
             {
                 var d = new string(code.Where(char.IsDigit).ToArray());
-                db.HsCodes.Add(new HsCodeMaster { OrgId = orgId, HsCode = code, DescriptionVi = desc, Chapter2 = d[..2], Heading4 = d[..4], MfnTaxRatePct = mfn, FtaTaxRatePct = fta, PsrRule = psr, RvcMinPct = rvcMin });
+                db.HsCodes.Add(new HsCodeMaster
+                {
+                    OrgId = orgId, HsCode = code, DescriptionVi = desc, Chapter2 = d[..2], Heading4 = d[..4],
+                    MfnTaxRatePct = mfn, FtaTaxRatePct = fta, AtigaTaxPct = atiga, AcftaTaxPct = acfta, AkftaTaxPct = akfta, EvftaTaxPct = evfta,
+                    HasTariffQuota = quota, QuotaVolumeTon = qVol, QuotaUsedTon = qUsed, ImportControlNote = ctrlNote,
+                    PsrRule = psr, RvcMinPct = rvcMin
+                });
+                hsAdded = true;
+            }
+            else if (exHs.EvftaTaxPct == 5m && evfta != 5m || exHs.ImportControlNote == null && ctrlNote != null || (quota && !exHs.HasTariffQuota))
+            {
+                exHs.AtigaTaxPct = atiga; exHs.AcftaTaxPct = acfta; exHs.AkftaTaxPct = akfta; exHs.EvftaTaxPct = evfta;
+                exHs.HasTariffQuota = quota; exHs.QuotaVolumeTon = qVol; exHs.QuotaUsedTon = qUsed;
+                exHs.ImportControlNote = ctrlNote;
                 hsAdded = true;
             }
         }
@@ -273,22 +287,53 @@ public static class Seeder
         }
         if (prodAdded) await db.SaveChangesAsync();
 
-        // Backfill BOM items for key products
-        if (!await db.BomItems.IgnoreQueryFilters().AnyAsync(b => b.OrgId == orgId))
+        // Backfill BOM items for key products (idempotent per product)
+        var existingBomProdIds = (await db.BomItems.IgnoreQueryFilters().Where(b => b.OrgId == orgId).Select(b => b.ProductId).Distinct().ToListAsync()).ToHashSet();
+        var bomSeeds = new List<ProductBomItem>();
+        if (prodMap.TryGetValue("SP-GIFT-03", out var giftProd) && !existingBomProdIds.Contains(giftProd.Id))
         {
-            var giftProd = prodMap["SP-GIFT-03"];
-            var denProd = prodMap["SP-DEN-01"];
-            var ptProd = prodMap["SP-PT-04"];
-            db.BomItems.AddRange(
+            bomSeeds.AddRange([
                 new ProductBomItem { OrgId = orgId, ProductId = giftProd.Id, ComponentName = "Đèn LED Asymmetric (Nội địa hóa/Form E)", ComponentHsCode = "9405.21.90", OriginCountryCode = "VN", IsOriginating = true, QtyPerUnit = 1, UnitCost = 14.00m },
                 new ProductBomItem { OrgId = orgId, ProductId = giftProd.Id, ComponentName = "Hộp cứng nam châm & Khắc UV (VN)", ComponentHsCode = "4819.10.00", OriginCountryCode = "VN", IsOriginating = true, QtyPerUnit = 1, UnitCost = 4.50m },
                 new ProductBomItem { OrgId = orgId, ProductId = giftProd.Id, ComponentName = "Chipset Controller Hub USB-C (Ngoài khối)", ComponentHsCode = "8542.31.00", OriginCountryCode = "TW", IsOriginating = false, QtyPerUnit = 1, UnitCost = 11.20m },
-                new ProductBomItem { OrgId = orgId, ProductId = giftProd.Id, ComponentName = "Phôi bình Inox 304 (CN Form E)", ComponentHsCode = "9617.00.10", OriginCountryCode = "CN", IsOriginating = true, QtyPerUnit = 1, UnitCost = 5.30m },
+                new ProductBomItem { OrgId = orgId, ProductId = giftProd.Id, ComponentName = "Phôi bình Inox 304 (CN Form E)", ComponentHsCode = "9617.00.10", OriginCountryCode = "CN", IsOriginating = false, QtyPerUnit = 1, UnitCost = 5.30m }
+            ]);
+        }
+        if (prodMap.TryGetValue("SP-DEN-01", out var denProd) && !existingBomProdIds.Contains(denProd.Id))
+        {
+            bomSeeds.AddRange([
                 new ProductBomItem { OrgId = orgId, ProductId = denProd.Id, ComponentName = "Thanh nhôm tản nhiệt ép đùn (VN)", ComponentHsCode = "7604.29.10", OriginCountryCode = "VN", IsOriginating = true, QtyPerUnit = 1, UnitCost = 6.20m },
-                new ProductBomItem { OrgId = orgId, ProductId = denProd.Id, ComponentName = "Mảng LED Driver IC", ComponentHsCode = "8541.41.00", OriginCountryCode = "CN", IsOriginating = false, QtyPerUnit = 1, UnitCost = 6.80m },
-                new ProductBomItem { OrgId = orgId, ProductId = ptProd.Id, ComponentName = "Má phanh composite gốm ép nóng", ComponentHsCode = "6813.81.00", OriginCountryCode = "KR", IsOriginating = true, QtyPerUnit = 1, UnitCost = 18.00m },
-                new ProductBomItem { OrgId = orgId, ProductId = ptProd.Id, ComponentName = "Cảm biến mòn phanh điện tử", ComponentHsCode = "9031.80.90", OriginCountryCode = "DE", IsOriginating = false, QtyPerUnit = 1, UnitCost = 9.50m }
-            );
+                new ProductBomItem { OrgId = orgId, ProductId = denProd.Id, ComponentName = "Mảng LED Driver IC (CN - Cộng gộp Form E)", ComponentHsCode = "8541.41.00", OriginCountryCode = "CN", IsOriginating = false, QtyPerUnit = 1, UnitCost = 4.80m },
+                new ProductBomItem { OrgId = orgId, ProductId = denProd.Id, ComponentName = "Kẹp màn hình & Cáp USB-C (VN)", ComponentHsCode = "8544.42.90", OriginCountryCode = "VN", IsOriginating = true, QtyPerUnit = 1, UnitCost = 2.90m }
+            ]);
+        }
+        if (prodMap.TryGetValue("SP-PT-04", out var ptProd) && !existingBomProdIds.Contains(ptProd.Id))
+        {
+            bomSeeds.AddRange([
+                new ProductBomItem { OrgId = orgId, ProductId = ptProd.Id, ComponentName = "Má phanh composite gốm ép nóng (KR - Form AK)", ComponentHsCode = "6813.81.00", OriginCountryCode = "KR", IsOriginating = false, QtyPerUnit = 1, UnitCost = 11.00m },
+                new ProductBomItem { OrgId = orgId, ProductId = ptProd.Id, ComponentName = "Xương thép dập khuôn & Sơn tĩnh điện (VN)", ComponentHsCode = "7326.90.99", OriginCountryCode = "VN", IsOriginating = true, QtyPerUnit = 1, UnitCost = 8.40m },
+                new ProductBomItem { OrgId = orgId, ProductId = ptProd.Id, ComponentName = "Cảm biến mòn phanh điện tử (DE)", ComponentHsCode = "9031.80.90", OriginCountryCode = "DE", IsOriginating = false, QtyPerUnit = 1, UnitCost = 6.50m }
+            ]);
+        }
+        if (prodMap.TryGetValue("SP-HUB-02", out var hubProd) && !existingBomProdIds.Contains(hubProd.Id))
+        {
+            bomSeeds.AddRange([
+                new ProductBomItem { OrgId = orgId, ProductId = hubProd.Id, ComponentName = "Vỏ nhôm CNC Anodized (VN)", ComponentHsCode = "7616.99.90", OriginCountryCode = "VN", IsOriginating = true, QtyPerUnit = 1, UnitCost = 3.60m },
+                new ProductBomItem { OrgId = orgId, ProductId = hubProd.Id, ComponentName = "Bo mạch PCB & Hàn SMT (TH - Cộng gộp ATIGA)", ComponentHsCode = "8534.00.10", OriginCountryCode = "TH", IsOriginating = false, QtyPerUnit = 1, UnitCost = 4.10m },
+                new ProductBomItem { OrgId = orgId, ProductId = hubProd.Id, ComponentName = "Vi mạch IC PD 100W (TW)", ComponentHsCode = "8542.31.00", OriginCountryCode = "TW", IsOriginating = false, QtyPerUnit = 1, UnitCost = 3.20m }
+            ]);
+        }
+        if (prodMap.TryGetValue("SP-ARM-08", out var armProd) && !existingBomProdIds.Contains(armProd.Id))
+        {
+            bomSeeds.AddRange([
+                new ProductBomItem { OrgId = orgId, ProductId = armProd.Id, ComponentName = "Khung hợp kim nhôm đúc áp lực (VN)", ComponentHsCode = "7616.99.90", OriginCountryCode = "VN", IsOriginating = true, QtyPerUnit = 1, UnitCost = 9.80m },
+                new ProductBomItem { OrgId = orgId, ProductId = armProd.Id, ComponentName = "Xy-lanh khí nén piston (CN - Form E)", ComponentHsCode = "8412.31.00", OriginCountryCode = "CN", IsOriginating = false, QtyPerUnit = 1, UnitCost = 5.60m },
+                new ProductBomItem { OrgId = orgId, ProductId = armProd.Id, ComponentName = "Bộ ốc vít VESA & Đệm cao su (VN)", ComponentHsCode = "7318.15.90", OriginCountryCode = "VN", IsOriginating = true, QtyPerUnit = 1, UnitCost = 2.10m }
+            ]);
+        }
+        if (bomSeeds.Count > 0)
+        {
+            db.BomItems.AddRange(bomSeeds);
             await db.SaveChangesAsync();
         }
 
@@ -517,6 +562,96 @@ public static class Seeder
             db.CoCertificates.AddRange(coSpecs);
             await db.SaveChangesAsync();
         }
+
+        // Backfill Dossier Checklist & Verification Hash on CoCertificates
+        var existingCos = await db.CoCertificates.IgnoreQueryFilters().Where(c => c.OrgId == orgId).ToListAsync();
+        bool coUpdated = false;
+        foreach (var c in existingCos)
+        {
+            if (string.IsNullOrWhiteSpace(c.VerificationHash) || c.DossierChecklistJson == "{}")
+            {
+                var ready = c.Status >= CoCertStatus.Approved;
+                c.DossierChecklistJson = JsonSerializer.Serialize(new Dictionary<string, bool>
+                {
+                    ["commercialInvoice"] = true,
+                    ["packingList"] = true,
+                    ["billOfLading"] = c.Status >= CoCertStatus.RvcCalculated,
+                    ["bomRvcTable"] = c.Status >= CoCertStatus.RvcCalculated,
+                    ["supplierDeclaration"] = ready,
+                    ["processFlowchart"] = ready
+                });
+                c.RvcBuildUpPct = c.FobTotalValue > 0 ? Math.Round((c.VomTotalValue / c.FobTotalValue) * 100m, 2) : 0m;
+                c.CumulationApplied = c.FtaCode is "ACFTA" or "ATIGA" or "AKFTA" or "RCEP";
+                c.VerificationHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{c.CoNumber}|{c.HsCode}|{c.FobTotalValue}|{c.CalculatedRvcPct:0.00}|{c.Status}"))).ToLowerInvariant()[..24];
+                coUpdated = true;
+            }
+        }
+        if (coUpdated) await db.SaveChangesAsync();
+
+        // Backfill Customs Declarations (VNACCS) & 30-day C/O Debt Tracking
+        if (!await db.CustomsDeclarations.IgnoreQueryFilters().AnyAsync(x => x.OrgId == orgId))
+        {
+            var coByNum = existingCos.ToDictionary(c => c.CoNumber, StringComparer.OrdinalIgnoreCase);
+            int? CoId(string num) => coByNum.TryGetValue(num, out var c) ? c.Id : null;
+            var now = DateTime.UtcNow;
+            db.CustomsDeclarations.AddRange(
+                new CustomsDeclaration
+                {
+                    OrgId = orgId, DeclNo = "106884201920", PortName = "Cửa khẩu Quốc tế Hữu Nghị", ChannelColor = "Green",
+                    CoCertificateId = CoId("E26440301882"), CoNumber = "E26440301882", HsCode = "9405.21.90",
+                    ProductSummary = "Đèn treo màn hình LED Asymmetric Pro (1.200 cái)", FobValueUsd = 22200m,
+                    MfnDutyUsd = 3330m, FtaDutyUsd = 0m, DutySavedUsd = 3330m,
+                    CoDebtStatus = "Cleared", RegisteredAt = now.AddDays(-22), ClearedAt = now.AddDays(-22),
+                    Notes = "Thông quan luồng xanh tự động — miễn kiểm tra hồ sơ giấy."
+                },
+                new CustomsDeclaration
+                {
+                    OrgId = orgId, DeclNo = "106891104450", PortName = "Cảng Cát Lái — Terminal B", ChannelColor = "Green",
+                    CoCertificateId = CoId("E26330209115"), CoNumber = "E26330209115", HsCode = "8517.62.49",
+                    ProductSummary = "Hub USB-C 8-in-1 Aluminum 4K60Hz (2.000 cái)", FobValueUsd = 28400m,
+                    MfnDutyUsd = 3408m, FtaDutyUsd = 0m, DutySavedUsd = 3408m,
+                    CoDebtStatus = "Cleared", RegisteredAt = now.AddDays(-19), ClearedAt = now.AddDays(-19),
+                    Notes = "Container 20ft đã xuất trình bản gốc Form E."
+                },
+                new CustomsDeclaration
+                {
+                    OrgId = orgId, DeclNo = "106902331180", PortName = "Cảng Cát Lái — Terminal B", ChannelColor = "Yellow",
+                    CoCertificateId = CoId("DRAFT-CO-2604"), CoNumber = "DRAFT-CO-2604", HsCode = "8708.30.90",
+                    ProductSummary = "Bộ Má phanh gốm Hyundai Tucson/Creta (400 bộ)", FobValueUsd = 13600m,
+                    MfnDutyUsd = 2720m, FtaDutyUsd = 680m, DutySavedUsd = 2040m,
+                    CoDebtStatus = "PendingCO", CoDueDate = now.AddDays(12), RegisteredAt = now.AddDays(-18), ClearedAt = now.AddDays(-17),
+                    Notes = "Giải phóng hàng có bảo lãnh — bổ sung bản gốc Form VK trong hạn 30 ngày (TT 33/2023/TT-BTC)."
+                },
+                new CustomsDeclaration
+                {
+                    OrgId = orgId, DeclNo = "106915509810", PortName = "Cửa khẩu Quốc tế Hữu Nghị", ChannelColor = "Red",
+                    CoNumber = "E26450112209", HsCode = "8421.23.19",
+                    ProductSummary = "Lọc gió động cơ & Lọc nhớt SantaFe (850 cái)", FobValueUsd = 9775m,
+                    MfnDutyUsd = 1466.25m, FtaDutyUsd = 0m, DutySavedUsd = 1466.25m,
+                    CoDebtStatus = "PendingCO", CoDueDate = now.AddDays(6), RegisteredAt = now.AddDays(-24),
+                    Notes = "Luồng Đỏ kiểm hóa thực tế 10% + chờ hoàn tất đối chiếu chứng từ C/O."
+                },
+                new CustomsDeclaration
+                {
+                    OrgId = orgId, DeclNo = "106933445510", PortName = "Cảng Cát Lái — Terminal B", ChannelColor = "Yellow",
+                    CoCertificateId = CoId("DRAFT-CO-2608"), CoNumber = "DRAFT-CO-2608", HsCode = "7326.90.99",
+                    ProductSummary = "Giá đỡ màn hình công thái học Dual Arm (600 bộ)", FobValueUsd = 15600m,
+                    MfnDutyUsd = 2808m, FtaDutyUsd = 0m, DutySavedUsd = 2808m,
+                    CoDebtStatus = "Overdue", CoDueDate = now.AddDays(-3), RegisteredAt = now.AddDays(-33), ClearedAt = now.AddDays(-32),
+                    Notes = "Cảnh báo quá hạn nợ C/O 30 ngày — cần nộp Form E ngay để tránh truy thu MFN $2,808."
+                },
+                new CustomsDeclaration
+                {
+                    OrgId = orgId, DeclNo = "306889910020", PortName = "Cảng Cát Lái — Xuất khẩu", ChannelColor = "Green",
+                    CoCertificateId = CoId("VN-FD-2026-0003"), CoNumber = "VN-FD-2026-0003", HsCode = "9405.21.90",
+                    ProductSummary = "Bộ Quà tặng Doanh nghiệp B2B Tech Kit (500 bộ)", FobValueUsd = 21000m,
+                    MfnDutyUsd = 3150m, FtaDutyUsd = 0m, DutySavedUsd = 3150m,
+                    CoDebtStatus = "Cleared", RegisteredAt = now.AddDays(-5), ClearedAt = now.AddDays(-5),
+                    Notes = "Tờ khai xuất khẩu đi Thái Lan — áp dụng e-Form D ATIGA."
+                }
+            );
+            await db.SaveChangesAsync();
+        }
     }
 
     private static TraceEvent Ev(int lotId, Cte cte, Gln gln, DateTime when, string op, string bizStep, Dictionary<string, string> kde, int seq)
@@ -574,12 +709,40 @@ public static class Seeder
             "ALTER TABLE \"Events\" ADD COLUMN \"BizStep\" TEXT NOT NULL DEFAULT 'Commissioning'",
             "ALTER TABLE \"Events\" ADD COLUMN \"Disposition\" TEXT NOT NULL DEFAULT 'active'",
             "ALTER TABLE \"Events\" ADD COLUMN \"PrevEventHash\" TEXT NULL",
-            "ALTER TABLE \"Events\" ADD COLUMN \"EventHash\" TEXT NULL"
+            "ALTER TABLE \"Events\" ADD COLUMN \"EventHash\" TEXT NULL",
+            "ALTER TABLE \"HsCodes\" ADD COLUMN \"AtigaTaxPct\" REAL NOT NULL DEFAULT 0",
+            "ALTER TABLE \"HsCodes\" ADD COLUMN \"AcftaTaxPct\" REAL NOT NULL DEFAULT 0",
+            "ALTER TABLE \"HsCodes\" ADD COLUMN \"AkftaTaxPct\" REAL NOT NULL DEFAULT 0",
+            "ALTER TABLE \"HsCodes\" ADD COLUMN \"EvftaTaxPct\" REAL NOT NULL DEFAULT 5",
+            "ALTER TABLE \"HsCodes\" ADD COLUMN \"HasTariffQuota\" INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE \"HsCodes\" ADD COLUMN \"QuotaVolumeTon\" REAL NOT NULL DEFAULT 0",
+            "ALTER TABLE \"HsCodes\" ADD COLUMN \"QuotaUsedTon\" REAL NOT NULL DEFAULT 0",
+            "ALTER TABLE \"HsCodes\" ADD COLUMN \"ImportControlNote\" TEXT NULL",
+            "ALTER TABLE \"CoCertificates\" ADD COLUMN \"DossierChecklistJson\" TEXT NOT NULL DEFAULT '{}'",
+            "ALTER TABLE \"CoCertificates\" ADD COLUMN \"VerificationHash\" TEXT NULL",
+            "ALTER TABLE \"CoCertificates\" ADD COLUMN \"RvcBuildUpPct\" REAL NOT NULL DEFAULT 0",
+            "ALTER TABLE \"CoCertificates\" ADD COLUMN \"CumulationApplied\" INTEGER NOT NULL DEFAULT 0",
+            "CREATE TABLE IF NOT EXISTS \"CustomsDeclarations\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"OrgId\" TEXT NOT NULL, \"DeclNo\" TEXT NOT NULL DEFAULT '', \"PortName\" TEXT NOT NULL DEFAULT '', \"ChannelColor\" TEXT NOT NULL DEFAULT 'Green', \"CoCertificateId\" INTEGER NULL, \"CoNumber\" TEXT NULL, \"HsCode\" TEXT NOT NULL DEFAULT '', \"ProductSummary\" TEXT NOT NULL DEFAULT '', \"FobValueUsd\" REAL NOT NULL DEFAULT 0, \"MfnDutyUsd\" REAL NOT NULL DEFAULT 0, \"FtaDutyUsd\" REAL NOT NULL DEFAULT 0, \"DutySavedUsd\" REAL NOT NULL DEFAULT 0, \"CoDebtStatus\" TEXT NOT NULL DEFAULT 'Cleared', \"CoDueDate\" TEXT NULL, \"RegisteredAt\" TEXT NOT NULL, \"ClearedAt\" TEXT NULL, \"Notes\" TEXT NULL)"
         };
-        foreach (var s in sql)
+        var conn = db.Database.GetDbConnection();
+        var shouldClose = conn.State != System.Data.ConnectionState.Open;
+        if (shouldClose) await conn.OpenAsync();
+        try
         {
-            try { await db.Database.ExecuteSqlRawAsync(s); }
-            catch (Exception ex) { Serilog.Log.Debug("MigrateSqliteAutoAsync skipped: {Msg}", ex.Message); }
+            foreach (var s in sql)
+            {
+                try
+                {
+                    using var cmd = conn.CreateCommand();
+                    cmd.CommandText = s;
+                    await cmd.ExecuteNonQueryAsync();
+                }
+                catch (Exception ex) { Serilog.Log.Debug("MigrateSqliteAutoAsync skipped: {Msg}", ex.Message); }
+            }
+        }
+        finally
+        {
+            if (shouldClose) await conn.CloseAsync();
         }
     }
 
@@ -587,7 +750,7 @@ public static class Seeder
     {
         if (!db.Database.IsNpgsql()) return;
         var def = TenantContext.DefaultOrgId;
-        var tables = new[] { "Glns", "Ctes", "Kdes", "Products", "Lots", "LotLinks", "Events", "FtaAgreements", "HsCodes", "BomItems", "CoCertificates" };
+        var tables = new[] { "Glns", "Ctes", "Kdes", "Products", "Lots", "LotLinks", "Events", "FtaAgreements", "HsCodes", "BomItems", "CoCertificates", "CustomsDeclarations" };
         var sql = new List<string>
         {
             "CREATE TABLE IF NOT EXISTS miniorigin.\"Orgs\" (\"Id\" uuid PRIMARY KEY, \"Code\" text NOT NULL DEFAULT '', \"Name\" text NOT NULL DEFAULT '', \"TaxCode\" text NULL, \"ExporterRegNo\" text NULL, \"DefaultCurrency\" text NOT NULL DEFAULT 'USD', \"ApiKey\" text NOT NULL DEFAULT '', \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
@@ -632,17 +795,48 @@ public static class Seeder
             "ALTER TABLE miniorigin.\"Events\" ADD COLUMN IF NOT EXISTS \"EventHash\" text NULL",
             $"CREATE TABLE IF NOT EXISTS miniorigin.\"FtaAgreements\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"Code\" text NOT NULL DEFAULT '', \"Name\" text NOT NULL DEFAULT '', \"CoFormName\" text NOT NULL DEFAULT '', \"DefaultRvcThresholdPct\" numeric(9,2) NOT NULL DEFAULT 40, \"DeMinimisPct\" numeric(9,2) NOT NULL DEFAULT 10, \"CoValidityMonths\" integer NOT NULL DEFAULT 12, \"MemberCountries\" text NOT NULL DEFAULT '', \"IsActive\" boolean NOT NULL DEFAULT true)",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_FtaAgreements_OrgId_Code\" ON miniorigin.\"FtaAgreements\" (\"OrgId\", \"Code\")",
-            $"CREATE TABLE IF NOT EXISTS miniorigin.\"HsCodes\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"HsCode\" text NOT NULL DEFAULT '', \"DescriptionVi\" text NOT NULL DEFAULT '', \"Chapter2\" text NOT NULL DEFAULT '', \"Heading4\" text NOT NULL DEFAULT '', \"MfnTaxRatePct\" numeric(9,2) NOT NULL DEFAULT 15, \"FtaTaxRatePct\" numeric(9,2) NOT NULL DEFAULT 0, \"PsrRule\" text NOT NULL DEFAULT '', \"RvcMinPct\" numeric(9,2) NOT NULL DEFAULT 40, \"IsActive\" boolean NOT NULL DEFAULT true)",
+            $"CREATE TABLE IF NOT EXISTS miniorigin.\"HsCodes\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"HsCode\" text NOT NULL DEFAULT '', \"DescriptionVi\" text NOT NULL DEFAULT '', \"Chapter2\" text NOT NULL DEFAULT '', \"Heading4\" text NOT NULL DEFAULT '', \"MfnTaxRatePct\" numeric(9,2) NOT NULL DEFAULT 15, \"FtaTaxRatePct\" numeric(9,2) NOT NULL DEFAULT 0, \"AtigaTaxPct\" numeric(9,2) NOT NULL DEFAULT 0, \"AcftaTaxPct\" numeric(9,2) NOT NULL DEFAULT 0, \"AkftaTaxPct\" numeric(9,2) NOT NULL DEFAULT 0, \"EvftaTaxPct\" numeric(9,2) NOT NULL DEFAULT 5, \"HasTariffQuota\" boolean NOT NULL DEFAULT false, \"QuotaVolumeTon\" numeric(18,2) NOT NULL DEFAULT 0, \"QuotaUsedTon\" numeric(18,2) NOT NULL DEFAULT 0, \"ImportControlNote\" text NULL, \"PsrRule\" text NOT NULL DEFAULT '', \"RvcMinPct\" numeric(9,2) NOT NULL DEFAULT 40, \"IsActive\" boolean NOT NULL DEFAULT true)",
+            "ALTER TABLE miniorigin.\"HsCodes\" ADD COLUMN IF NOT EXISTS \"AtigaTaxPct\" numeric(9,2) NOT NULL DEFAULT 0",
+            "ALTER TABLE miniorigin.\"HsCodes\" ADD COLUMN IF NOT EXISTS \"AcftaTaxPct\" numeric(9,2) NOT NULL DEFAULT 0",
+            "ALTER TABLE miniorigin.\"HsCodes\" ADD COLUMN IF NOT EXISTS \"AkftaTaxPct\" numeric(9,2) NOT NULL DEFAULT 0",
+            "ALTER TABLE miniorigin.\"HsCodes\" ADD COLUMN IF NOT EXISTS \"EvftaTaxPct\" numeric(9,2) NOT NULL DEFAULT 5",
+            "ALTER TABLE miniorigin.\"HsCodes\" ADD COLUMN IF NOT EXISTS \"HasTariffQuota\" boolean NOT NULL DEFAULT false",
+            "ALTER TABLE miniorigin.\"HsCodes\" ADD COLUMN IF NOT EXISTS \"QuotaVolumeTon\" numeric(18,2) NOT NULL DEFAULT 0",
+            "ALTER TABLE miniorigin.\"HsCodes\" ADD COLUMN IF NOT EXISTS \"QuotaUsedTon\" numeric(18,2) NOT NULL DEFAULT 0",
+            "ALTER TABLE miniorigin.\"HsCodes\" ADD COLUMN IF NOT EXISTS \"ImportControlNote\" text NULL",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_HsCodes_OrgId_HsCode\" ON miniorigin.\"HsCodes\" (\"OrgId\", \"HsCode\")",
             $"CREATE TABLE IF NOT EXISTS miniorigin.\"BomItems\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"ProductId\" integer NOT NULL, \"ComponentName\" text NOT NULL DEFAULT '', \"ComponentHsCode\" text NOT NULL DEFAULT '', \"OriginCountryCode\" text NOT NULL DEFAULT 'VN', \"IsOriginating\" boolean NOT NULL DEFAULT true, \"QtyPerUnit\" numeric(18,4) NOT NULL DEFAULT 1, \"UnitCost\" numeric(18,2) NOT NULL DEFAULT 0, \"Currency\" text NOT NULL DEFAULT 'USD')",
-            $"CREATE TABLE IF NOT EXISTS miniorigin.\"CoCertificates\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"CoNumber\" text NOT NULL DEFAULT '', \"FormType\" text NOT NULL DEFAULT 'Form E', \"FtaCode\" text NOT NULL DEFAULT 'ACFTA', \"LotId\" integer NULL, \"LotCode\" text NOT NULL DEFAULT '', \"ProductId\" integer NULL, \"ProductName\" text NOT NULL DEFAULT '', \"HsCode\" text NOT NULL DEFAULT '', \"DestinationCountry\" text NOT NULL DEFAULT 'CN', \"FobTotalValue\" numeric(18,2) NOT NULL DEFAULT 0, \"VnmTotalValue\" numeric(18,2) NOT NULL DEFAULT 0, \"VomTotalValue\" numeric(18,2) NOT NULL DEFAULT 0, \"CalculatedRvcPct\" numeric(9,2) NOT NULL DEFAULT 0, \"RvcThresholdPct\" numeric(9,2) NOT NULL DEFAULT 40, \"CriterionUsed\" text NOT NULL DEFAULT 'RVC', \"MfnDutyRatePct\" numeric(9,2) NOT NULL DEFAULT 15, \"FtaDutyRatePct\" numeric(9,2) NOT NULL DEFAULT 0, \"DutySavedAmount\" numeric(18,2) NOT NULL DEFAULT 0, \"Status\" integer NOT NULL DEFAULT 0, \"VerifiedBy\" text NULL, \"VerifiedAt\" timestamp NULL, \"ApprovedBy\" text NULL, \"ApprovedAt\" timestamp NULL, \"IssuedAt\" timestamp NULL, \"RejectionReason\" text NULL, \"Notes\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
-            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_CoCertificates_OrgId_CoNumber\" ON miniorigin.\"CoCertificates\" (\"OrgId\", \"CoNumber\")"
+            $"CREATE TABLE IF NOT EXISTS miniorigin.\"CoCertificates\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"CoNumber\" text NOT NULL DEFAULT '', \"FormType\" text NOT NULL DEFAULT 'Form E', \"FtaCode\" text NOT NULL DEFAULT 'ACFTA', \"LotId\" integer NULL, \"LotCode\" text NOT NULL DEFAULT '', \"ProductId\" integer NULL, \"ProductName\" text NOT NULL DEFAULT '', \"HsCode\" text NOT NULL DEFAULT '', \"DestinationCountry\" text NOT NULL DEFAULT 'CN', \"FobTotalValue\" numeric(18,2) NOT NULL DEFAULT 0, \"VnmTotalValue\" numeric(18,2) NOT NULL DEFAULT 0, \"VomTotalValue\" numeric(18,2) NOT NULL DEFAULT 0, \"CalculatedRvcPct\" numeric(9,2) NOT NULL DEFAULT 0, \"RvcThresholdPct\" numeric(9,2) NOT NULL DEFAULT 40, \"CriterionUsed\" text NOT NULL DEFAULT 'RVC', \"MfnDutyRatePct\" numeric(9,2) NOT NULL DEFAULT 15, \"FtaDutyRatePct\" numeric(9,2) NOT NULL DEFAULT 0, \"DutySavedAmount\" numeric(18,2) NOT NULL DEFAULT 0, \"Status\" integer NOT NULL DEFAULT 0, \"VerifiedBy\" text NULL, \"VerifiedAt\" timestamp NULL, \"ApprovedBy\" text NULL, \"ApprovedAt\" timestamp NULL, \"IssuedAt\" timestamp NULL, \"RejectionReason\" text NULL, \"Notes\" text NULL, \"DossierChecklistJson\" text NOT NULL DEFAULT '{{}}', \"VerificationHash\" text NULL, \"RvcBuildUpPct\" numeric(9,2) NOT NULL DEFAULT 0, \"CumulationApplied\" boolean NOT NULL DEFAULT false, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+            "ALTER TABLE miniorigin.\"CoCertificates\" ADD COLUMN IF NOT EXISTS \"DossierChecklistJson\" text NOT NULL DEFAULT '{}'",
+            "ALTER TABLE miniorigin.\"CoCertificates\" ADD COLUMN IF NOT EXISTS \"VerificationHash\" text NULL",
+            "ALTER TABLE miniorigin.\"CoCertificates\" ADD COLUMN IF NOT EXISTS \"RvcBuildUpPct\" numeric(9,2) NOT NULL DEFAULT 0",
+            "ALTER TABLE miniorigin.\"CoCertificates\" ADD COLUMN IF NOT EXISTS \"CumulationApplied\" boolean NOT NULL DEFAULT false",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_CoCertificates_OrgId_CoNumber\" ON miniorigin.\"CoCertificates\" (\"OrgId\", \"CoNumber\")",
+            $"CREATE TABLE IF NOT EXISTS miniorigin.\"CustomsDeclarations\" (\"Id\" serial PRIMARY KEY, \"OrgId\" uuid NOT NULL DEFAULT '{def}', \"DeclNo\" text NOT NULL DEFAULT '', \"PortName\" text NOT NULL DEFAULT 'Cảng Cát Lái', \"ChannelColor\" text NOT NULL DEFAULT 'Green', \"CoCertificateId\" integer NULL, \"CoNumber\" text NULL, \"HsCode\" text NOT NULL DEFAULT '', \"ProductSummary\" text NOT NULL DEFAULT '', \"FobValueUsd\" numeric(18,2) NOT NULL DEFAULT 0, \"MfnDutyUsd\" numeric(18,2) NOT NULL DEFAULT 0, \"FtaDutyUsd\" numeric(18,2) NOT NULL DEFAULT 0, \"DutySavedUsd\" numeric(18,2) NOT NULL DEFAULT 0, \"CoDebtStatus\" text NOT NULL DEFAULT 'Cleared', \"CoDueDate\" timestamp NULL, \"RegisteredAt\" timestamp NOT NULL DEFAULT now(), \"ClearedAt\" timestamp NULL, \"Notes\" text NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_CustomsDeclarations_OrgId_DeclNo\" ON miniorigin.\"CustomsDeclarations\" (\"OrgId\", \"DeclNo\")"
         };
         foreach (var t in tables) sql.Add($"ALTER TABLE miniorigin.\"{t}\" ADD COLUMN IF NOT EXISTS \"OrgId\" uuid NOT NULL DEFAULT '{def}'");
-        foreach (var s in sql)
+
+        // Dùng ADO.NET DbCommand trực tiếp (tránh EF Core ExecuteSqlRawAsync hiểu nhầm dấu {} trong DEFAULT '{}')
+        var conn = db.Database.GetDbConnection();
+        var shouldClose = conn.State != System.Data.ConnectionState.Open;
+        if (shouldClose) await conn.OpenAsync();
+        try
         {
-            try { await db.Database.ExecuteSqlRawAsync(s); }
-            catch (Exception ex) { Serilog.Log.Debug("MigratePostgresAsync skipped statement: {Msg}", ex.Message); }
+            foreach (var s in sql)
+            {
+                try
+                {
+                    await using var cmd = conn.CreateCommand();
+                    cmd.CommandText = s;
+                    await cmd.ExecuteNonQueryAsync();
+                }
+                catch (Exception ex) { Serilog.Log.Debug("MigratePostgresAsync skipped statement: {Msg}", ex.Message); }
+            }
+        }
+        finally
+        {
+            if (shouldClose) await conn.CloseAsync();
         }
     }
 }

@@ -1,0 +1,349 @@
+import React, { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { api, fmtUsd } from '../api'
+import { Icon, Badge, Flash, Field } from '../components/Ui'
+
+export function RvcSimulatorPage() {
+  const nav = useNavigate()
+  const [tab, setTab] = useState('multi-fta')
+  const [products, setProducts] = useState([])
+  const [ftas, setFtas] = useState([])
+  const [msg, setMsg] = useState(null)
+
+  // Multi-FTA RVC Engine state
+  const [evalReq, setEvalReq] = useState({
+    productId: '',
+    hsCode: '9405.21.90',
+    fobTotal: 22200,
+    vnmTotal: '',
+    vomTotal: '',
+    laborOverheadProfitUsd: 1800,
+    importCostShockPct: 0,
+    applyCumulation: true
+  })
+  const [evalRes, setEvalRes] = useState(null)
+
+  // BOM Origin & Cumulation Simulator state
+  const [simReq, setSimReq] = useState({
+    productId: '',
+    ftaCode: 'ACFTA',
+    fobUnitOverride: '',
+    importCostShockPct: 0,
+    laborOverheadProfitUsd: 2.5,
+    applyCumulation: true
+  })
+  const [simRes, setSimRes] = useState(null)
+
+  useEffect(() => {
+    Promise.all([api.products(), api.ftas()]).then(([rp, rf]) => {
+      const prods = rp.data || []
+      setProducts(prods)
+      setFtas(rf.data || [])
+      if (prods.length > 0) {
+        const first = prods[0]
+        setEvalReq(prev => ({ ...prev, productId: first.id, hsCode: first.hsCode || '9405.21.90' }))
+        setSimReq(prev => ({ ...prev, productId: first.id }))
+      }
+    }).catch(e => setMsg({ ok: false, text: e.message }))
+  }, [])
+
+  const runEval = async (customReq) => {
+    const r = customReq || evalReq
+    try {
+      const res = await api.evaluateRvc({
+        productId: r.productId ? Number(r.productId) : null,
+        hsCode: r.hsCode,
+        fobTotal: Number(r.fobTotal || 0),
+        vnmTotal: r.vnmTotal !== '' ? Number(r.vnmTotal) : null,
+        vomTotal: r.vomTotal !== '' ? Number(r.vomTotal) : null,
+        laborOverheadProfitUsd: Number(r.laborOverheadProfitUsd || 0),
+        importCostShockPct: Number(r.importCostShockPct || 0),
+        applyCumulation: !!r.applyCumulation
+      })
+      setEvalRes(res.data)
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  const runSim = async (customReq) => {
+    const r = customReq || simReq
+    if (!r.productId) return
+    try {
+      const res = await api.simulateCumulation({
+        productId: Number(r.productId),
+        ftaCode: r.ftaCode,
+        fobUnitOverride: r.fobUnitOverride ? Number(r.fobUnitOverride) : null,
+        importCostShockPct: Number(r.importCostShockPct || 0),
+        laborOverheadProfitUsd: Number(r.laborOverheadProfitUsd || 0),
+        applyCumulation: !!r.applyCumulation
+      })
+      setSimRes(res.data)
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  useEffect(() => { if (evalReq.productId) runEval(evalReq) }, [evalReq.productId])
+  useEffect(() => { if (simReq.productId) runSim(simReq) }, [simReq.productId, simReq.ftaCode, simReq.applyCumulation])
+
+  const createDraftCo = async (ev) => {
+    try {
+      const prod = products.find(p => p.id === Number(evalReq.productId))
+      const r = await api.createCo({
+        formType: ev.formName,
+        ftaCode: ev.ftaCode,
+        productName: prod?.name || evalRes?.productName || 'Sản phẩm mô phỏng',
+        hsCode: evalRes?.hsCode || evalReq.hsCode,
+        destinationCountry: ev.ftaCode === 'ACFTA' ? 'CN' : ev.ftaCode === 'AKFTA' ? 'KR' : ev.ftaCode === 'EVFTA' ? 'DE' : 'SG',
+        fobTotalValue: Number(ev.fobValue || 0),
+        vnmTotalValue: Number(ev.vnmValue || 0),
+        vomTotalValue: Number(ev.vomValue || 0),
+        rvcThresholdPct: Number(ev.thresholdPct || 40),
+        notes: `Khởi tạo từ RVC Simulator (${ev.criterionMatched}, RVC=${ev.rvcBuildDownPct}%).`
+      })
+      setMsg({ ok: true, text: `Đã lập hồ sơ ${ev.formName} (#${r.data.id}). Chuyển sang quy trình C/O để kiểm định.` })
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  return (
+    <>
+      <Flash msg={msg} />
+      <div className="card">
+        <div className="card-header">
+          <div>
+            <h1 className="card-title">Động cơ Tính Xuất xứ Đa FTA & Mô phỏng Cộng gộp BOM (Wave 2-3)</h1>
+            <div className="muted">So sánh ATIGA (Form D), ACFTA (Form E), AKFTA (Form AK), EVFTA (EUR.1) · Build-Down / Build-Up / CTH / De Minimis</div>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            {evalRes && (
+              <>
+                <button type="button" className="btn ghost sm" onClick={() => api.exportTableExcel({
+                  title: 'Danh gia Quy tac Xuat xu Da FTA',
+                  fileName: 'MiniOrigin-MultiFTA-RVC.xlsx',
+                  headers: ['FTA', 'Form', 'Ngưỡng %', 'FOB ($)', 'VOM ($)', 'VNM ($)', 'Build-Down %', 'Build-Up %', 'CTH', 'Tiêu chí đạt', 'Thuế FTA %', 'Tiết kiệm ($)', 'Kết quả'],
+                  rows: (evalRes.evaluations || []).map(x => [x.ftaCode, x.formName, x.thresholdPct, x.fobValue, x.vomValue, x.vnmValue, x.rvcBuildDownPct, x.rvcBuildUpPct, x.cthPassed ? 'Đạt' : 'Không', x.criterionMatched, x.ftaRatePct, x.dutySavedUsd, x.qualified ? 'ĐẠT' : 'KHÔNG ĐẠT'])
+                }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="file" size={14} /> Xuất Excel (.xlsx)</button>
+                <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
+                  title: `PHÂN TÍCH RVC ĐA FTA — ${evalRes.productName}`,
+                  fileName: 'MiniOrigin-MultiFTA-RVC.pdf',
+                  headers: ['FTA', 'Form', 'Ngưỡng', 'Build-Down', 'Build-Up', 'CTH', 'Tiêu chí', 'Tiết kiệm ($)', 'Đạt'],
+                  rows: (evalRes.evaluations || []).map(x => [x.ftaCode, x.formName, `${x.thresholdPct}%`, `${x.rvcBuildDownPct}%`, `${x.rvcBuildUpPct}%`, x.cthPassed ? 'OK' : '—', x.criterionMatched, fmtUsd(x.dutySavedUsd), x.qualified ? 'ĐẠT' : 'KHÔNG'])
+                }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="printer" size={14} /> In / Tải PDF</button>
+              </>
+            )}
+            <button type="button" className="btn sm" onClick={() => nav('/co-certificates')}><Icon name="cert" size={14} /> Mở Hồ sơ C/O</button>
+          </div>
+        </div>
+
+        <div className="tabs">
+          <button type="button" className={`tab-btn ${tab === 'multi-fta' ? 'active' : ''}`} onClick={() => setTab('multi-fta')}>
+            Đánh giá Đa FTA (ATIGA / ACFTA / AKFTA / EVFTA)
+          </button>
+          <button type="button" className={`tab-btn ${tab === 'cumulation' ? 'active' : ''}`} onClick={() => setTab('cumulation')}>
+            Mô phỏng BOM & Cộng gộp Xuất xứ (Cumulation)
+          </button>
+        </div>
+
+        {tab === 'multi-fta' ? (
+          <>
+            <div className="filter-bar">
+              <div className="f-item">
+                <label>Sản phẩm (đọc BOM tự động)</label>
+                <select value={evalReq.productId} onChange={e => {
+                  const p = products.find(x => x.id === Number(e.target.value))
+                  setEvalReq({ ...evalReq, productId: e.target.value, hsCode: p?.hsCode || evalReq.hsCode })
+                }}>
+                  <option value="">— Nhập thông số thủ công —</option>
+                  {products.map(p => <option key={p.id} value={p.id}>{p.code} — {p.name}</option>)}
+                </select>
+              </div>
+              <div className="f-item" style={{ maxWidth: 160 }}>
+                <label>HS Code</label>
+                <input className="mono" value={evalReq.hsCode} onChange={e => setEvalReq({ ...evalReq, hsCode: e.target.value })} />
+              </div>
+              <div className="f-item" style={{ maxWidth: 160 }}>
+                <label>Tổng FOB lô (USD)</label>
+                <input type="number" value={evalReq.fobTotal} onChange={e => setEvalReq({ ...evalReq, fobTotal: e.target.value })} />
+              </div>
+              <div className="f-item" style={{ maxWidth: 155 }}>
+                <label>Nhân công & Lợi nhuận ($)</label>
+                <input type="number" value={evalReq.laborOverheadProfitUsd} onChange={e => setEvalReq({ ...evalReq, laborOverheadProfitUsd: e.target.value })} />
+              </div>
+              <div className="f-item" style={{ maxWidth: 145 }}>
+                <label>Biến động giá VNM (%)</label>
+                <input type="number" value={evalReq.importCostShockPct} onChange={e => setEvalReq({ ...evalReq, importCostShockPct: e.target.value })} />
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                <input type="checkbox" checked={evalReq.applyCumulation} onChange={e => setEvalReq({ ...evalReq, applyCumulation: e.target.checked })} />
+                <span>Cộng gộp FTA</span>
+              </label>
+              <button type="button" className="btn sm" onClick={() => runEval()}>
+                <Icon name="sliders" size={14} /> Tính Đa FTA
+              </button>
+            </div>
+
+            {evalRes && (
+              <>
+                <div className="dl">
+                  <div className="dl-item"><span className="k">Sản phẩm đánh giá</span><span className="v">{evalRes.productName}</span></div>
+                  <div className="dl-item"><span className="k">HS Code / PSR</span><span className="v mono">{evalRes.hsCode} · {evalRes.psrRule}</span></div>
+                  <div className="dl-item"><span className="k">Tổng FOB phân tích</span><span className="v tnum">{fmtUsd(evalRes.fobTotal)}</span></div>
+                  <div className="dl-item"><span className="k">Số dòng BOM / Cộng gộp</span><span className="v">{evalRes.bomLinesCount} NVL · {evalRes.cumulationApplied ? 'Đang bật Cộng gộp' : 'Chỉ tính nội địa VN'}</span></div>
+                </div>
+
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Hiệp định · Form</th>
+                        <th className="right">Ngưỡng RVC</th>
+                        <th className="right">Build-Down %</th>
+                        <th className="right">Build-Up %</th>
+                        <th className="right">VOM / VNM</th>
+                        <th>CTH / De Minimis</th>
+                        <th>Tiêu chí đạt</th>
+                        <th className="right">MFN → FTA</th>
+                        <th className="right">Tiết kiệm ($)</th>
+                        <th>Kết quả</th>
+                        <th className="right">Hồ sơ C/O</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(evalRes.evaluations || []).map(ev => (
+                        <tr key={ev.ftaCode}>
+                          <td>
+                            <div style={{ fontWeight: 700 }}>{ev.ftaCode} · <span className="badge primary">{ev.formName}</span></div>
+                            <div className="muted" style={{ fontSize: 11 }}>{ev.ftaName}</div>
+                          </td>
+                          <td className="right tnum">&ge;{ev.thresholdPct}%</td>
+                          <td className="right tnum" style={{ fontWeight: 700, color: ev.rvcBuildDownPct >= ev.thresholdPct ? 'var(--ok)' : 'var(--err)' }}>
+                            {ev.rvcBuildDownPct}%
+                          </td>
+                          <td className="right tnum">{ev.rvcBuildUpPct}%</td>
+                          <td className="right tnum">{fmtUsd(ev.vomValue)} / {fmtUsd(ev.vnmValue)}</td>
+                          <td>
+                            <div className="row" style={{ gap: 4 }}>
+                              <Badge text={ev.cthPassed ? 'CTH Đạt' : 'Trùng HS4'} css={ev.cthPassed ? 'success' : 'warning'} />
+                              <span className="pill tnum">DM {ev.deMinimisPct}%</span>
+                            </div>
+                          </td>
+                          <td><span className="pill">{ev.criterionMatched}</span></td>
+                          <td className="right tnum">{ev.mfnRatePct}% &rarr; <strong style={{ color: 'var(--ok)' }}>{ev.ftaRatePct}%</strong></td>
+                          <td className="right tnum" style={{ fontWeight: 700, color: 'var(--ok)' }}>{fmtUsd(ev.dutySavedUsd)}</td>
+                          <td><Badge text={ev.qualified ? 'ĐỦ ĐIỀU KIỆN' : 'CHƯA ĐẠT'} css={ev.qualified ? 'success' : 'danger'} /></td>
+                          <td className="right">
+                            <button type="button" className="btn ghost xs" onClick={() => createDraftCo(ev)}>Lập C/O</button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="filter-bar">
+              <div className="f-item">
+                <label>Sản phẩm cần mô phỏng BOM</label>
+                <select value={simReq.productId} onChange={e => setSimReq({ ...simReq, productId: e.target.value })}>
+                  {products.map(p => <option key={p.id} value={p.id}>{p.code} — {p.name} ({fmtUsd(p.fobUnitPrice)})</option>)}
+                </select>
+              </div>
+              <div className="f-item" style={{ maxWidth: 190 }}>
+                <label>Hiệp định áp dụng cộng gộp</label>
+                <select value={simReq.ftaCode} onChange={e => setSimReq({ ...simReq, ftaCode: e.target.value })}>
+                  {ftas.map(f => <option key={f.code} value={f.code}>{f.code} — {f.coFormName}</option>)}
+                </select>
+              </div>
+              <div className="f-item" style={{ maxWidth: 150 }}>
+                <label>Shock giá VNM (%)</label>
+                <input type="number" step="1" value={simReq.importCostShockPct} onChange={e => setSimReq({ ...simReq, importCostShockPct: e.target.value })} />
+              </div>
+              <div className="f-item" style={{ maxWidth: 150 }}>
+                <label>Chi phí NC/đv ($)</label>
+                <input type="number" step="0.5" value={simReq.laborOverheadProfitUsd} onChange={e => setSimReq({ ...simReq, laborOverheadProfitUsd: e.target.value })} />
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                <input type="checkbox" checked={simReq.applyCumulation} onChange={e => setSimReq({ ...simReq, applyCumulation: e.target.checked })} />
+                <span>Bật Cộng gộp thành viên FTA</span>
+              </label>
+              <button type="button" className="btn sm" onClick={() => runSim()}>
+                <Icon name="sliders" size={14} /> Chạy Mô phỏng
+              </button>
+            </div>
+
+            {simRes && simRes.simulatedResult && (
+              <>
+                <div className="kpi-grid">
+                  <div className="kpi">
+                    <div className="kpi-top"><span className="kpi-label">RVC Gốc (Không cộng gộp)</span></div>
+                    <div className="kpi-val">{simRes.baseResult.rvcBuildDownPct}%</div>
+                    <div className="kpi-sub"><span>VOM {fmtUsd(simRes.baseResult.vom)} · VNM {fmtUsd(simRes.baseResult.vnm)}</span></div>
+                  </div>
+                  <div className="kpi">
+                    <div className="kpi-top"><span className="kpi-label">RVC Sau Cộng gộp ({simRes.ftaCode})</span></div>
+                    <div className="kpi-val" style={{ color: simRes.simulatedResult.qualified ? 'var(--ok)' : 'var(--err)' }}>
+                      {simRes.simulatedResult.rvcBuildDownPct}%
+                    </div>
+                    <div className="kpi-sub">
+                      <span>Tăng thêm: {simRes.simulatedResult.rvcGainPct >= 0 ? `+${simRes.simulatedResult.rvcGainPct}%` : `${simRes.simulatedResult.rvcGainPct}%`}</span>
+                      <span className="delta-up">Biên {simRes.simulatedResult.marginBufferPct >= 0 ? `+${simRes.simulatedResult.marginBufferPct}%` : `${simRes.simulatedResult.marginBufferPct}%`}</span>
+                    </div>
+                  </div>
+                  <div className="kpi">
+                    <div className="kpi-top"><span className="kpi-label">RVC Build-Up (+NC)</span></div>
+                    <div className="kpi-val">{simRes.simulatedResult.rvcBuildUpPct}%</div>
+                    <div className="kpi-sub"><span>Ngưỡng {simRes.formName}: &ge;{simRes.thresholdPct}%</span></div>
+                  </div>
+                  <div className="kpi">
+                    <div className="kpi-top"><span className="kpi-label">Tiết kiệm thuế / 1 đv</span></div>
+                    <div className="kpi-val" style={{ color: 'var(--ok)' }}>{fmtUsd(simRes.simulatedResult.dutySavedPerUnitUsd)}</div>
+                    <div className="kpi-sub"><span>MFN {simRes.simulatedResult.mfnRatePct}% &rarr; FTA {simRes.simulatedResult.ftaRatePct}%</span></div>
+                  </div>
+                </div>
+
+                <div className="muted" style={{ marginBottom: 10 }}>
+                  Khối thành viên cộng gộp ({simRes.ftaCode}): <span className="mono">{simRes.memberCountries}</span>
+                </div>
+
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Thành phần BOM</th>
+                        <th>HS Thành phần</th>
+                        <th>Nước XX</th>
+                        <th className="right">SL</th>
+                        <th className="right">Chi phí ($)</th>
+                        <th>Trạng thái gốc</th>
+                        <th>Sau Cộng gộp {simRes.ftaCode}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(simRes.components || []).map(c => (
+                        <tr key={c.id}>
+                          <td><strong>{c.componentName}</strong></td>
+                          <td className="mono">{c.componentHsCode || '—'}</td>
+                          <td><span className="pill mono">{c.originCountryCode}</span></td>
+                          <td className="right tnum">{c.qtyPerUnit}</td>
+                          <td className="right tnum">{fmtUsd(c.effectiveLineCost)}</td>
+                          <td><Badge text={c.baseStatus} css={c.baseStatus.includes('VOM') ? 'success' : 'warning'} /></td>
+                          <td>
+                            <Badge text={c.simulatedStatus} css={c.simulatedStatus.includes('VOM') ? 'success' : 'danger'} />
+                            {c.flippedByCumulation && <span className="badge info" style={{ marginLeft: 6 }}>Đổi VNM → VOM</span>}
+                          </td>
+                        </tr>
+                      ))}
+                      {(simRes.components || []).length === 0 && (
+                        <tr><td colSpan={7} className="muted" style={{ padding: 20 }}>Sản phẩm này chưa khai báo cấu phần BOM. Hãy vào Danh mục Sản phẩm & BOM để thêm NVL.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </>
+  )
+}

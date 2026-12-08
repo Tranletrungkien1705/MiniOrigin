@@ -12,6 +12,9 @@ public record EventView(TraceEvent Ev, List<KdeValue> Kdes);
 public record LotTrace(Lot Lot, List<EventView> Events, List<LotTrace> Parents, int Depth);
 public record OriginDash(int Lots, int Events, int Ctes, int Glns, List<Lot> Recent);
 public record PagedResult<T>(List<T> Items, int TotalCount, int Page, int PageSize, int TotalPages);
+public record EvaluateMultiFtaRvcReq(int? ProductId, int? LotId, string? HsCode, decimal FobTotal, decimal? VnmTotal, decimal? VomTotal, decimal LaborOverheadProfitUsd = 0m, decimal ImportCostShockPct = 0m, bool ApplyCumulation = true);
+public record CumulationSimReq(int ProductId, string FtaCode = "ACFTA", decimal? FobUnitOverride = null, decimal ImportCostShockPct = 0m, decimal LaborOverheadProfitUsd = 0m, bool ApplyCumulation = true);
+public record DossierUpdateReq(bool CommercialInvoice = true, bool PackingList = true, bool BillOfLading = true, bool BomRvcTable = true, bool SupplierDeclaration = false, bool ProcessFlowchart = false);
 
 public interface IOriginService
 {
@@ -82,6 +85,16 @@ public interface IOriginService
 
     // BI Report
     Task<object> OriginComplianceBiAsync();
+
+    // Wave 2-3: Multi-FTA Origin Engine, Cumulation Simulator, HS Tariff/Quota Lookup, Dossier & Customs
+    Task<object> EvaluateMultiFtaRvcAsync(EvaluateMultiFtaRvcReq req);
+    Task<object> SimulateBomCumulationAsync(CumulationSimReq req);
+    Task<List<object>> LookupHsTariffAsync(string? q, string? ftaCode, decimal fobValue);
+    Task<(bool ok, string msg, CoCertificate? cert)> UpdateCoDossierAsync(int id, DossierUpdateReq req);
+    Task<List<CustomsDeclaration>> CustomsDeclarationsAsync(string? channel, string? debtStatus, string? q);
+    Task<(bool ok, string msg, int id)> UpsertCustomsDeclarationAsync(int? id, CustomsDeclaration d);
+    Task<(bool ok, string msg, CustomsDeclaration? decl)> ClearCustomsCoDebtAsync(int id, string? coNumber, int? coCertificateId);
+    Task<(bool ok, string msg)> DeleteCustomsDeclarationAsync(int id);
 }
 
 public class OriginService(AppDbContext db) : IOriginService
@@ -792,8 +805,11 @@ public class OriginService(AppDbContext db) : IOriginService
         ex.VnmTotalValue = vnmTotal;
         ex.VomTotalValue = vomTotal;
         ex.CalculatedRvcPct = rvcPct;
+        ex.RvcBuildUpPct = Math.Round((vomTotal / fobTotal) * 100m, 2);
+        ex.CumulationApplied = ex.FtaCode is "ACFTA" or "ATIGA" or "AKFTA" or "RCEP";
         ex.CriterionUsed = string.IsNullOrWhiteSpace(criterion) ? (vnmTotal == 0 ? "WO" : "RVC") : criterion.Trim().ToUpperInvariant();
         ex.DutySavedAmount = Math.Round(fobTotal * Math.Max(0, (ex.MfnDutyRatePct - ex.FtaDutyRatePct) / 100m), 2);
+        ex.VerificationHash = ComputeCoHash(ex);
 
         if (rvcPct < threshold)
         {
@@ -841,8 +857,35 @@ public class OriginService(AppDbContext db) : IOriginService
         ex.IssuedAt = DateTime.UtcNow;
         if (ex.DutySavedAmount <= 0 && ex.FobTotalValue > 0)
             ex.DutySavedAmount = Math.Round(ex.FobTotalValue * Math.Max(0, (ex.MfnDutyRatePct - ex.FtaDutyRatePct) / 100m), 2);
+        ex.VerificationHash = ComputeCoHash(ex);
         await db.SaveChangesAsync();
         return (true, $"Đã cấp C/O chính thức số {ex.CoNumber}.", ex);
+    }
+
+    public async Task<(bool ok, string msg, CoCertificate? cert)> UpdateCoDossierAsync(int id, DossierUpdateReq req)
+    {
+        var ex = await db.CoCertificates.FirstOrDefaultAsync(x => x.Id == id);
+        if (ex == null) return (false, "Không tìm thấy hồ sơ C/O.", null);
+        var dict = new Dictionary<string, bool>
+        {
+            ["commercialInvoice"] = req.CommercialInvoice,
+            ["packingList"] = req.PackingList,
+            ["billOfLading"] = req.BillOfLading,
+            ["bomRvcTable"] = req.BomRvcTable,
+            ["supplierDeclaration"] = req.SupplierDeclaration,
+            ["processFlowchart"] = req.ProcessFlowchart
+        };
+        ex.DossierChecklistJson = JsonSerializer.Serialize(dict);
+        ex.VerificationHash = ComputeCoHash(ex);
+        await db.SaveChangesAsync();
+        var doneCount = dict.Values.Count(v => v);
+        return (true, $"Đã cập nhật Bộ chứng từ C/O ({doneCount}/6 mục) & Verification Hash.", ex);
+    }
+
+    private static string ComputeCoHash(CoCertificate c)
+    {
+        var raw = $"{c.CoNumber}|{c.HsCode}|{c.FobTotalValue:0.00}|{c.CalculatedRvcPct:0.00}|{c.Status}|{c.DossierChecklistJson}";
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant()[..24];
     }
 
     public async Task<(bool ok, string msg, CoCertificate? cert)> RejectCoAsync(int id, string? reason)
@@ -974,6 +1017,45 @@ public class OriginService(AppDbContext db) : IOriginService
         var traceableLots = lots.Count(l => l.Events.Count >= 2);
         var e2eCompletenessPct = lots.Count > 0 ? Math.Round(traceableLots * 100.0 / lots.Count, 1) : 0;
 
+        var decls = await db.CustomsDeclarations.OrderByDescending(d => d.RegisteredAt).ToListAsync();
+        var dutySavingsByFta = cos
+            .GroupBy(c => string.IsNullOrWhiteSpace(c.FtaCode) ? c.FormType : c.FtaCode)
+            .Select(g => new
+            {
+                ftaCode = g.Key,
+                coCount = g.Count(),
+                issuedCount = g.Count(x => x.Status == CoCertStatus.Issued),
+                fobValue = g.Sum(x => x.FobTotalValue),
+                dutySaved = g.Where(x => x.Status != CoCertStatus.Rejected && x.Status != CoCertStatus.Revoked).Sum(x => x.DutySavedAmount),
+                avgRvcPct = Math.Round(g.Where(x => x.CalculatedRvcPct > 0).Select(x => x.CalculatedRvcPct).DefaultIfEmpty(0m).Average(), 2)
+            })
+            .OrderByDescending(x => x.dutySaved)
+            .ToList();
+
+        var customsSummary = new
+        {
+            totalDeclarations = decls.Count,
+            greenCount = decls.Count(d => d.ChannelColor == "Green"),
+            yellowCount = decls.Count(d => d.ChannelColor == "Yellow"),
+            redCount = decls.Count(d => d.ChannelColor == "Red"),
+            clearedCount = decls.Count(d => d.CoDebtStatus == "Cleared"),
+            pendingCoDebtCount = decls.Count(d => d.CoDebtStatus == "PendingCO"),
+            overdueCoDebtCount = decls.Count(d => d.CoDebtStatus == "Overdue"),
+            totalCustomsDutySaved = decls.Where(d => d.CoDebtStatus == "Cleared").Sum(d => d.DutySavedUsd),
+            atRiskDutyExposureUsd = decls.Where(d => d.CoDebtStatus != "Cleared").Sum(d => d.DutySavedUsd),
+            archive5YrReadyCount = cos.Count(c => c.Status == CoCertStatus.Issued && !string.IsNullOrWhiteSpace(c.VerificationHash))
+        };
+
+        var coDebtAlerts = decls
+            .Where(d => d.CoDebtStatus != "Cleared")
+            .OrderBy(d => d.CoDueDate ?? DateTime.MaxValue)
+            .Select(d => new
+            {
+                d.Id, d.DeclNo, d.PortName, d.ChannelColor, d.HsCode, d.CoNumber,
+                d.FobValueUsd, d.DutySavedUsd, d.CoDebtStatus, d.CoDueDate,
+                daysRemaining = d.CoDueDate.HasValue ? (int)Math.Ceiling((d.CoDueDate.Value - DateTime.UtcNow).TotalDays) : 30
+            }).ToList();
+
         return new
         {
             summary = new
@@ -993,9 +1075,395 @@ public class OriginService(AppDbContext db) : IOriginService
             coFunnel,
             byForm,
             epcisStageCounts,
-            rvcSensitivity
+            rvcSensitivity,
+            customsSummary,
+            dutySavingsByFta,
+            coDebtAlerts
         };
     }
+
+    // ── Multi-FTA Rules-of-Origin RVC Calculator (ATIGA / ACFTA / AKFTA / EVFTA) ──
+    public async Task<object> EvaluateMultiFtaRvcAsync(EvaluateMultiFtaRvcReq req)
+    {
+        Product? prod = null;
+        Lot? lot = null;
+        if (req.LotId.HasValue)
+        {
+            lot = await db.Lots.Include(l => l.Product).FirstOrDefaultAsync(l => l.Id == req.LotId.Value);
+            prod = lot?.Product;
+        }
+        if (prod == null && req.ProductId.HasValue)
+            prod = await db.Products.FirstOrDefaultAsync(p => p.Id == req.ProductId.Value);
+
+        var hsCode = !string.IsNullOrWhiteSpace(req.HsCode) ? req.HsCode.Trim() : (lot?.HsCode ?? prod?.HsCode ?? "9405.21.90");
+        var hsMaster = await ResolveHsMasterAsync(hsCode);
+        var bomItems = prod != null ? await db.BomItems.Where(b => b.ProductId == prod.Id).ToListAsync() : new List<ProductBomItem>();
+
+        var fob = req.FobTotal > 0 ? req.FobTotal : (lot != null && lot.Quantity > 0 && lot.FobUnitValue > 0 ? lot.Quantity * lot.FobUnitValue : (prod?.FobUnitPrice > 0 ? prod.FobUnitPrice : 100m));
+        var scale = (prod != null && prod.FobUnitPrice > 0 && fob > 0 && req.LotId.HasValue == false && req.FobTotal > 0)
+            ? fob / prod.FobUnitPrice
+            : (lot != null && lot.Quantity > 0 ? lot.Quantity : 1m);
+
+        var shockFactor = 1m + (req.ImportCostShockPct / 100m);
+        var ftas = await db.FtaAgreements.Where(f => f.IsActive).OrderBy(f => f.Code).ToListAsync();
+        var priorityOrder = new[] { "ATIGA", "ACFTA", "AKFTA", "EVFTA", "RCEP", "VKFTA" };
+        ftas = ftas.OrderBy(f => { var i = Array.IndexOf(priorityOrder, f.Code); return i < 0 ? 99 : i; }).ToList();
+
+        var mfnRate = hsMaster?.MfnTaxRatePct ?? 15m;
+        var results = new List<object>();
+
+        foreach (var fta in ftas)
+        {
+            var members = ParseMembers(fta.MemberCountries);
+            decimal effVom = 0m, effVnm = 0m, deMinimisNonOriginatingVal = 0m;
+            bool hasSameHeading4 = false, hasSameSubheading6 = false;
+            var finishedH4 = OnlyDigits(hsCode); finishedH4 = finishedH4.Length >= 4 ? finishedH4[..4] : finishedH4;
+            var finishedH6 = OnlyDigits(hsCode); finishedH6 = finishedH6.Length >= 6 ? finishedH6[..6] : finishedH6;
+
+            if (bomItems.Count > 0 && req.VnmTotal == null && req.VomTotal == null)
+            {
+                foreach (var b in bomItems)
+                {
+                    var isVn = string.Equals(b.OriginCountryCode, "VN", StringComparison.OrdinalIgnoreCase);
+                    var isMember = req.ApplyCumulation && IsMemberCountry(b.OriginCountryCode, members);
+                    var isOriginatingUnderFta = isVn || isMember || (!req.ApplyCumulation && b.IsOriginating && isVn);
+                    var lineVal = b.QtyPerUnit * b.UnitCost * scale * (isVn ? 1m : shockFactor);
+
+                    if (isOriginatingUnderFta)
+                        effVom += lineVal;
+                    else
+                    {
+                        effVnm += lineVal;
+                        var bDigits = OnlyDigits(b.ComponentHsCode);
+                        if (bDigits.Length >= 4 && bDigits[..4] == finishedH4)
+                        {
+                            hasSameHeading4 = true;
+                            deMinimisNonOriginatingVal += lineVal;
+                        }
+                        if (bDigits.Length >= 6 && bDigits[..6] == finishedH6)
+                            hasSameSubheading6 = true;
+                    }
+                }
+            }
+            else
+            {
+                effVnm = Math.Round((req.VnmTotal ?? fob * 0.40m) * shockFactor, 2);
+                effVom = Math.Round(req.VomTotal ?? Math.Max(0m, fob - effVnm), 2);
+            }
+
+            effVom = Math.Round(effVom, 2);
+            effVnm = Math.Round(effVnm, 2);
+            var rvcBd = fob > 0 ? Math.Round(((fob - effVnm) / fob) * 100m, 2) : 0m;
+            var rvcBu = fob > 0 ? Math.Round(((effVom + req.LaborOverheadProfitUsd) / fob) * 100m, 2) : 0m;
+            var threshold = fta.Code == "EVFTA"
+                ? Math.Max(45m, fta.DefaultRvcThresholdPct)
+                : Math.Max(hsMaster?.RvcMinPct ?? 40m, fta.DefaultRvcThresholdPct);
+            var deMinimisPct = fob > 0 ? Math.Round((deMinimisNonOriginatingVal / fob) * 100m, 2) : 0m;
+            var deMinimisPass = hasSameHeading4 && deMinimisPct <= fta.DeMinimisPct;
+            var cthPass = bomItems.Count > 0 && (!hasSameHeading4 || deMinimisPass);
+            var ctshPass = bomItems.Count > 0 && !hasSameSubheading6;
+            var woEligible = effVnm == 0m && effVom > 0m;
+            var rvcPass = rvcBd >= threshold || rvcBu >= threshold;
+            var psrAllowCth = (hsMaster?.PsrRule ?? "RVC(40%) or CTH").Contains("CTH", StringComparison.OrdinalIgnoreCase);
+            var qualified = woEligible || rvcPass || (psrAllowCth && cthPass);
+
+            var ftaRate = ResolveFtaTaxRate(hsMaster, fta.Code);
+            var dutySaved = qualified ? Math.Round(fob * Math.Max(0m, (mfnRate - ftaRate) / 100m), 2) : 0m;
+            var criterion = woEligible ? "WO" : rvcPass ? (rvcBd >= threshold ? "RVC (Build-Down)" : "RVC (Build-Up)") : cthPass ? (deMinimisPass ? "CTH (De Minimis)" : "CTH") : "Chưa đạt PSR";
+
+            results.Add(new
+            {
+                ftaCode = fta.Code,
+                ftaName = fta.Name,
+                formName = fta.CoFormName,
+                thresholdPct = threshold,
+                deMinimisLimitPct = fta.DeMinimisPct,
+                fobValue = fob,
+                vomValue = effVom,
+                vnmValue = effVnm,
+                rvcBuildDownPct = rvcBd,
+                rvcBuildUpPct = rvcBu,
+                marginBufferPct = Math.Round(Math.Max(rvcBd, rvcBu) - threshold, 2),
+                cthPassed = cthPass,
+                ctshPassed = ctshPass,
+                deMinimisPct,
+                woEligible,
+                qualified,
+                criterionMatched = criterion,
+                mfnRatePct = mfnRate,
+                ftaRatePct = ftaRate,
+                dutySavedUsd = dutySaved
+            });
+        }
+
+        return new
+        {
+            productCode = prod?.Code,
+            productName = prod?.Name ?? lot?.ProductName ?? "Mô phỏng tùy chỉnh",
+            hsCode,
+            hsDescription = hsMaster?.DescriptionVi ?? "Hàng hóa xuất khẩu theo mã HS",
+            psrRule = hsMaster?.PsrRule ?? "RVC(40%) or CTH",
+            fobTotal = fob,
+            cumulationApplied = req.ApplyCumulation,
+            costShockPct = req.ImportCostShockPct,
+            bomLinesCount = bomItems.Count,
+            evaluations = results
+        };
+    }
+
+    // ── BOM Origin Breakdown & Cumulation Simulator ─────────────────────────────
+    public async Task<object> SimulateBomCumulationAsync(CumulationSimReq req)
+    {
+        var prod = await db.Products.FirstOrDefaultAsync(p => p.Id == req.ProductId);
+        if (prod == null) return new { error = "Không tìm thấy sản phẩm." };
+        var bom = await db.BomItems.Where(b => b.ProductId == req.ProductId).ToListAsync();
+        var fta = await db.FtaAgreements.FirstOrDefaultAsync(f => f.Code == req.FtaCode)
+            ?? await db.FtaAgreements.FirstOrDefaultAsync();
+        var members = ParseMembers(fta?.MemberCountries ?? "VN");
+        var hsMaster = await ResolveHsMasterAsync(prod.HsCode ?? "");
+
+        var fobUnit = req.FobUnitOverride is > 0 ? req.FobUnitOverride.Value : (prod.FobUnitPrice > 0 ? prod.FobUnitPrice : 25m);
+        var shockFactor = 1m + (req.ImportCostShockPct / 100m);
+        var threshold = fta?.DefaultRvcThresholdPct ?? 40m;
+
+        decimal baseVom = 0m, baseVnm = 0m, cumVom = 0m, cumVnm = 0m;
+        var lines = new List<object>();
+
+        foreach (var b in bom)
+        {
+            var isVn = string.Equals(b.OriginCountryCode, "VN", StringComparison.OrdinalIgnoreCase);
+            var isMember = IsMemberCountry(b.OriginCountryCode, members);
+            var lineCost = Math.Round(b.QtyPerUnit * b.UnitCost * (isVn ? 1m : shockFactor), 2);
+
+            if (isVn) { baseVom += lineCost; cumVom += lineCost; }
+            else
+            {
+                baseVnm += lineCost;
+                if (req.ApplyCumulation && isMember) cumVom += lineCost;
+                else cumVnm += lineCost;
+            }
+
+            var flipped = !isVn && req.ApplyCumulation && isMember;
+            lines.Add(new
+            {
+                b.Id,
+                b.ComponentName,
+                b.ComponentHsCode,
+                b.OriginCountryCode,
+                b.QtyPerUnit,
+                unitCost = b.UnitCost,
+                effectiveLineCost = lineCost,
+                baseStatus = isVn ? "VOM (VN)" : "VNM",
+                simulatedStatus = (isVn || flipped) ? (flipped ? $"VOM (Cộng gộp {fta?.Code})" : "VOM (VN)") : "VNM",
+                flippedByCumulation = flipped
+            });
+        }
+
+        var baseRvcBd = fobUnit > 0 ? Math.Round(((fobUnit - baseVnm) / fobUnit) * 100m, 2) : 0m;
+        var cumRvcBd = fobUnit > 0 ? Math.Round(((fobUnit - cumVnm) / fobUnit) * 100m, 2) : 0m;
+        var cumRvcBu = fobUnit > 0 ? Math.Round(((cumVom + req.LaborOverheadProfitUsd) / fobUnit) * 100m, 2) : 0m;
+        var mfn = hsMaster?.MfnTaxRatePct ?? 15m;
+        var ftaTax = ResolveFtaTaxRate(hsMaster, fta?.Code ?? "ACFTA");
+
+        return new
+        {
+            product = new { prod.Id, prod.Code, prod.Name, prod.HsCode, fobUnitPrice = fobUnit },
+            ftaCode = fta?.Code ?? req.FtaCode,
+            formName = fta?.CoFormName ?? "Form E",
+            memberCountries = fta?.MemberCountries ?? "VN",
+            thresholdPct = threshold,
+            cumulationApplied = req.ApplyCumulation,
+            costShockPct = req.ImportCostShockPct,
+            baseResult = new { vom = Math.Round(baseVom, 2), vnm = Math.Round(baseVnm, 2), rvcBuildDownPct = baseRvcBd, qualified = baseRvcBd >= threshold },
+            simulatedResult = new
+            {
+                vom = Math.Round(cumVom, 2),
+                vnm = Math.Round(cumVnm, 2),
+                rvcBuildDownPct = cumRvcBd,
+                rvcBuildUpPct = cumRvcBu,
+                rvcGainPct = Math.Round(cumRvcBd - baseRvcBd, 2),
+                marginBufferPct = Math.Round(cumRvcBd - threshold, 2),
+                qualified = cumRvcBd >= threshold || cumRvcBu >= threshold,
+                dutySavedPerUnitUsd = Math.Round(fobUnit * Math.Max(0m, (mfn - ftaTax) / 100m), 2),
+                mfnRatePct = mfn,
+                ftaRatePct = ftaTax
+            },
+            components = lines
+        };
+    }
+
+    // ── HS Code Tariff & Quota Lookup ───────────────────────────────────────────
+    public async Task<List<object>> LookupHsTariffAsync(string? q, string? ftaCode, decimal fobValue)
+    {
+        var all = await HsCodesAsync(q);
+        var fta = string.IsNullOrWhiteSpace(ftaCode) ? "ACFTA" : ftaCode.Trim().ToUpperInvariant();
+        var fob = fobValue > 0 ? fobValue : 10000m;
+        return all.Select(h =>
+        {
+            var ftaRate = ResolveFtaTaxRate(h, fta);
+            var mfnDuty = Math.Round(fob * (h.MfnTaxRatePct / 100m), 2);
+            var ftaDuty = Math.Round(fob * (ftaRate / 100m), 2);
+            var qRem = h.HasTariffQuota ? Math.Max(0m, h.QuotaVolumeTon - h.QuotaUsedTon) : 0m;
+            var qPct = h.HasTariffQuota && h.QuotaVolumeTon > 0 ? Math.Round(h.QuotaUsedTon * 100m / h.QuotaVolumeTon, 1) : 0m;
+            return (object)new
+            {
+                h.Id, h.HsCode, h.DescriptionVi, h.Chapter2, h.Heading4,
+                h.MfnTaxRatePct, h.FtaTaxRatePct, h.AtigaTaxPct, h.AcftaTaxPct, h.AkftaTaxPct, h.EvftaTaxPct,
+                selectedFtaCode = fta,
+                selectedFtaRatePct = ftaRate,
+                sampleFobUsd = fob,
+                mfnDutyUsd = mfnDuty,
+                ftaDutyUsd = ftaDuty,
+                dutySavedUsd = Math.Round(Math.Max(0m, mfnDuty - ftaDuty), 2),
+                h.HasTariffQuota, h.QuotaVolumeTon, h.QuotaUsedTon,
+                quotaRemainingTon = qRem,
+                quotaUsedPct = qPct,
+                h.ImportControlNote, h.PsrRule, h.RvcMinPct
+            };
+        }).ToList();
+    }
+
+    // ── Customs Declarations (VNACCS) & 30-Day C/O Debt Tracking ────────────────
+    public async Task<List<CustomsDeclaration>> CustomsDeclarationsAsync(string? channel, string? debtStatus, string? q)
+    {
+        var query = db.CustomsDeclarations.Include(d => d.CoCertificate).AsQueryable();
+        if (!string.IsNullOrWhiteSpace(channel)) query = query.Where(d => d.ChannelColor == channel.Trim());
+        if (!string.IsNullOrWhiteSpace(debtStatus)) query = query.Where(d => d.CoDebtStatus == debtStatus.Trim());
+        var list = await query.OrderByDescending(d => d.RegisteredAt).ThenByDescending(d => d.Id).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var k = q.Trim();
+            list = list.Where(d =>
+                d.DeclNo.Contains(k, StringComparison.OrdinalIgnoreCase) ||
+                d.PortName.Contains(k, StringComparison.OrdinalIgnoreCase) ||
+                d.HsCode.Contains(k, StringComparison.OrdinalIgnoreCase) ||
+                (d.CoNumber?.Contains(k, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                d.ProductSummary.Contains(k, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        return list;
+    }
+
+    public async Task<(bool ok, string msg, int id)> UpsertCustomsDeclarationAsync(int? id, CustomsDeclaration d)
+    {
+        if (string.IsNullOrWhiteSpace(d.DeclNo)) return (false, "Cần số tờ khai hải quan VNACCS.", 0);
+        d.DeclNo = d.DeclNo.Trim();
+        d.ChannelColor = d.ChannelColor is "Green" or "Yellow" or "Red" ? d.ChannelColor : "Green";
+        d.CoDebtStatus = d.CoDebtStatus is "Cleared" or "PendingCO" or "Overdue" ? d.CoDebtStatus : "Cleared";
+        if (d.DutySavedUsd <= 0 && d.MfnDutyUsd >= d.FtaDutyUsd)
+            d.DutySavedUsd = Math.Round(d.MfnDutyUsd - d.FtaDutyUsd, 2);
+
+        if (id == null)
+        {
+            if (await db.CustomsDeclarations.AnyAsync(x => x.DeclNo == d.DeclNo))
+                return (false, "Số tờ khai đã tồn tại.", 0);
+            if (d.CoDebtStatus == "PendingCO" && !d.CoDueDate.HasValue)
+                d.CoDueDate = d.RegisteredAt.AddDays(30);
+            db.CustomsDeclarations.Add(d);
+            await db.SaveChangesAsync();
+            return (true, $"Đã lưu tờ khai {d.DeclNo}.", d.Id);
+        }
+
+        var ex = await db.CustomsDeclarations.FirstOrDefaultAsync(x => x.Id == id.Value);
+        if (ex == null) return (false, "Không tìm thấy tờ khai hải quan.", 0);
+        ex.DeclNo = d.DeclNo;
+        ex.PortName = string.IsNullOrWhiteSpace(d.PortName) ? ex.PortName : d.PortName.Trim();
+        ex.ChannelColor = d.ChannelColor;
+        ex.CoCertificateId = d.CoCertificateId;
+        ex.CoNumber = d.CoNumber?.Trim();
+        ex.HsCode = d.HsCode.Trim();
+        ex.ProductSummary = d.ProductSummary.Trim();
+        ex.FobValueUsd = d.FobValueUsd;
+        ex.MfnDutyUsd = d.MfnDutyUsd;
+        ex.FtaDutyUsd = d.FtaDutyUsd;
+        ex.DutySavedUsd = d.DutySavedUsd;
+        ex.CoDebtStatus = d.CoDebtStatus;
+        ex.CoDueDate = d.CoDueDate;
+        ex.Notes = d.Notes;
+        if (ex.CoDebtStatus == "Cleared" && !ex.ClearedAt.HasValue) ex.ClearedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        return (true, $"Đã cập nhật tờ khai {ex.DeclNo}.", ex.Id);
+    }
+
+    public async Task<(bool ok, string msg, CustomsDeclaration? decl)> ClearCustomsCoDebtAsync(int id, string? coNumber, int? coCertificateId)
+    {
+        var ex = await db.CustomsDeclarations.FirstOrDefaultAsync(x => x.Id == id);
+        if (ex == null) return (false, "Không tìm thấy tờ khai hải quan.", null);
+        if (coCertificateId.HasValue)
+        {
+            var co = await db.CoCertificates.FirstOrDefaultAsync(c => c.Id == coCertificateId.Value);
+            if (co != null)
+            {
+                ex.CoCertificateId = co.Id;
+                ex.CoNumber = co.CoNumber;
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(coNumber)) ex.CoNumber = coNumber.Trim();
+        if (string.IsNullOrWhiteSpace(ex.CoNumber))
+            return (false, "Vui lòng nhập Số C/O hoặc chọn hồ sơ C/O để hoàn tất nợ C/O.", ex);
+        ex.CoDebtStatus = "Cleared";
+        ex.ClearedAt ??= DateTime.UtcNow;
+        ex.Notes = string.IsNullOrWhiteSpace(ex.Notes) ? $"Đã nộp bổ sung C/O {ex.CoNumber}." : ex.Notes;
+        await db.SaveChangesAsync();
+        return (true, $"Đã hoàn tất nợ C/O cho tờ khai {ex.DeclNo} (Số C/O: {ex.CoNumber}).", ex);
+    }
+
+    public async Task<(bool ok, string msg)> DeleteCustomsDeclarationAsync(int id)
+    {
+        var ex = await db.CustomsDeclarations.FirstOrDefaultAsync(x => x.Id == id);
+        if (ex == null) return (false, "Không tìm thấy tờ khai hải quan.");
+        db.CustomsDeclarations.Remove(ex);
+        await db.SaveChangesAsync();
+        return (true, $"Đã xóa tờ khai {ex.DeclNo}.");
+    }
+
+    private async Task<HsCodeMaster?> ResolveHsMasterAsync(string hsCode)
+    {
+        var clean = (hsCode ?? "").Trim();
+        if (string.IsNullOrEmpty(clean)) return null;
+        var digits = OnlyDigits(clean);
+        var exact = await db.HsCodes.FirstOrDefaultAsync(h => h.HsCode == clean);
+        if (exact != null || digits.Length < 4) return exact;
+        var p6 = digits.Length >= 6 ? digits[..6] : digits;
+        var p4 = digits[..4];
+        return await db.HsCodes.FirstOrDefaultAsync(h => h.HsCode.StartsWith(p6) || h.Heading4 == p4);
+    }
+
+    private static decimal ResolveFtaTaxRate(HsCodeMaster? h, string ftaCode)
+    {
+        if (h == null) return 0m;
+        return (ftaCode ?? "").ToUpperInvariant() switch
+        {
+            "ATIGA" => h.AtigaTaxPct,
+            "ACFTA" => h.AcftaTaxPct,
+            "AKFTA" or "VKFTA" => h.AkftaTaxPct,
+            "EVFTA" => h.EvftaTaxPct,
+            _ => h.FtaTaxRatePct
+        };
+    }
+
+    private static HashSet<string> ParseMembers(string? members)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "VN" };
+        if (string.IsNullOrWhiteSpace(members)) return set;
+        foreach (var token in members.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (token.Equals("ASEAN", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var a in new[] { "VN", "TH", "MY", "ID", "SG", "PH", "KH", "LA", "MM", "BN" }) set.Add(a);
+            }
+            else if (token.Equals("EU-27", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var eu in new[] { "DE", "FR", "NL", "IT", "ES", "BE", "PL", "SE", "AT" }) set.Add(eu);
+            }
+            else set.Add(token);
+        }
+        return set;
+    }
+
+    private static bool IsMemberCountry(string? countryCode, HashSet<string> members) =>
+        !string.IsNullOrWhiteSpace(countryCode) && members.Contains(countryCode.Trim().ToUpperInvariant());
+
+    private static string OnlyDigits(string? s) => new string((s ?? "").Where(char.IsDigit).ToArray());
 
     private static string Slug(string s) => new string(s.ToLower().Replace(" ", "_").Where(c => char.IsLetterOrDigit(c) || c == '_').ToArray());
 }

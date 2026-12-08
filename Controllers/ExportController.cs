@@ -40,6 +40,29 @@ public class ExportController(IOriginExportService svc) : ControllerBase
         return File(bytes, PdfMime, $"MiniOrigin-CO-{id}.pdf");
     }
 
+    [HttpGet("co/{id:int}/dossier.pdf")]
+    public async Task<IActionResult> ExportCoDossierPdf(int id)
+    {
+        var bytes = await svc.ExportCoDossierPdfAsync(id);
+        if (bytes == null) return NotFound(new { error = "Không tìm thấy hồ sơ C/O." });
+        return File(bytes, PdfMime, $"MiniOrigin-CO-Dossier-{id}.pdf");
+    }
+
+    [HttpGet("co/{id:int}/ecosys.xml")]
+    public async Task<IActionResult> ExportCoEcosysXml(int id)
+    {
+        var xml = await svc.ExportCoEcosysXmlAsync(id);
+        if (xml == null) return NotFound(new { error = "Không tìm thấy hồ sơ C/O." });
+        return Content(xml, "application/xml; charset=utf-8");
+    }
+
+    [HttpGet("customs.xlsx")]
+    public async Task<IActionResult> ExportCustomsExcel()
+    {
+        var bytes = await svc.ExportCustomsExcelAsync();
+        return File(bytes, XlsxMime, $"MiniOrigin-Customs-{DateTime.Now:yyyyMMdd}.xlsx");
+    }
+
     [HttpGet("bi.xlsx")]
     public async Task<IActionResult> ExportBiExcel()
     {

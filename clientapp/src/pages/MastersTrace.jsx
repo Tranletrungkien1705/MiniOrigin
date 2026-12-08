@@ -531,17 +531,24 @@ export function FtasHs() {
   const [ftaData, setFtaData] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
   const [hsData, setHsData] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
   const [hsQ, setHsQ] = useState('')
+  const [lookupFta, setLookupFta] = useState('ACFTA')
+  const [lookupFob, setLookupFob] = useState(10000)
+  const [lookupRes, setLookupRes] = useState([])
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
   const [newFta, setNewFta] = useState({ code: '', name: '', coFormName: 'Form E', defaultRvcThresholdPct: 40, deMinimisPct: 10, coValidityMonths: 12, memberCountries: 'VN,CN' })
-  const [newHs, setNewHs] = useState({ hsCode: '', descriptionVi: '', mfnTaxRatePct: 15, ftaTaxRatePct: 0, psrRule: 'RVC(40%)', rvcMinPct: 40 })
+  const [newHs, setNewHs] = useState({ hsCode: '', descriptionVi: '', mfnTaxRatePct: 15, ftaTaxRatePct: 0, atigaTaxPct: 0, acftaTaxPct: 0, akftaTaxPct: 0, evftaTaxPct: 3.7, psrRule: 'RVC(40%)', rvcMinPct: 40 })
   const [msg, setMsg] = useState(null)
 
   const load = async (p = page, ps = pageSize) => {
-    const [rf, rh] = await Promise.all([api.ftas({ page: p, pageSize: ps }), api.hsCodes({ q: hsQ, page: p, pageSize: ps })])
-    setFtaData(rf.data); setHsData(rh.data)
+    const [rf, rh, rl] = await Promise.all([
+      api.ftas({ page: p, pageSize: ps }),
+      api.hsCodes({ q: hsQ, page: p, pageSize: ps }),
+      api.lookupHsTariff({ q: hsQ, ftaCode: lookupFta, fobValue: lookupFob })
+    ])
+    setFtaData(rf.data); setHsData(rh.data); setLookupRes(rl.data || [])
   }
-  useEffect(() => { load(page, pageSize) }, [page, pageSize, tab])
+  useEffect(() => { load(page, pageSize) }, [page, pageSize, tab, lookupFta])
 
   return (
     <>
@@ -568,7 +575,21 @@ export function FtasHs() {
             </div>
           </div>
           <div className="card">
-            <div className="card-header"><h2 className="card-title">Danh sách Hiệp định Thương mại Tự do (FTA)</h2></div>
+            <div className="card-header">
+              <h2 className="card-title">Danh sách Hiệp định Thương mại Tự do (FTA)</h2>
+              <div className="row" style={{ gap: 8 }}>
+                <button type="button" className="btn ghost sm" onClick={() => api.exportTableExcel({
+                  title: 'Danh sach Hiep dinh FTA', fileName: 'MiniOrigin-FTA.xlsx',
+                  headers: ['Mã FTA', 'Tên Hiệp định', 'Form C/O', 'RVC %', 'De Minimis %', 'Hiệu lực (tháng)', 'Thành viên'],
+                  rows: (ftaData.items || []).map(f => [f.code, f.name, f.coFormName, f.defaultRvcThresholdPct, f.deMinimisPct, f.coValidityMonths, f.memberCountries])
+                }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="file" size={14} /> Xuất Excel (.xlsx)</button>
+                <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
+                  title: 'DANH SÁCH HIỆP ĐỊNH FTA & MẪU C/O', fileName: 'MiniOrigin-FTA.pdf',
+                  headers: ['Mã FTA', 'Tên Hiệp định', 'Form', 'RVC %', 'Hiệu lực', 'Thành viên'],
+                  rows: (ftaData.items || []).map(f => [f.code, f.name, f.coFormName, `${f.defaultRvcThresholdPct}%`, `${f.coValidityMonths} th`, f.memberCountries])
+                }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="printer" size={14} /> In / Tải PDF</button>
+              </div>
+            </div>
             <div className="table-wrap">
               <table>
                 <thead><tr><th>Mã FTA</th><th>Tên Hiệp định</th><th>Form C/O</th><th className="right">Ngưỡng RVC</th><th className="right">De Minimis</th><th className="right">Hiệu lực</th><th>Thành viên</th><th></th></tr></thead>
@@ -613,30 +634,62 @@ export function FtasHs() {
           </div>
           <div className="card">
             <div className="card-header">
-              <h2 className="card-title">Bảng mã HS Code & Biểu thuế ưu đãi FTA</h2>
-              <div className="row">
-                <input style={{ width: 220 }} placeholder="Tìm HS Code / mô tả..." value={hsQ} onChange={e => setHsQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && load(1, pageSize)} />
-                <button type="button" className="btn ghost sm" onClick={() => load(1, pageSize)}><Icon name="search" size={14} /></button>
+              <h2 className="card-title">Bảng mã HS Code, Biểu thuế Đa FTA & Hạn ngạch Thuế quan (TRQ)</h2>
+              <div className="row" style={{ gap: 8 }}>
+                <button type="button" className="btn ghost sm" onClick={() => api.exportTableExcel({
+                  title: 'Bieu thue HS Code & Han ngach FTA', fileName: 'MiniOrigin-HS-Tariff.xlsx',
+                  headers: ['HS Code', 'Mô tả', 'MFN %', 'ATIGA %', 'ACFTA %', 'AKFTA %', 'EVFTA %', 'PSR', 'Hạn ngạch TRQ', 'Kiểm tra CN'],
+                  rows: (hsData.items || []).map(h => [h.hsCode, h.descriptionVi, h.mfnTaxRatePct, h.atigaTaxPct, h.acftaTaxPct, h.akftaTaxPct, h.evftaTaxPct, h.psrRule, h.hasTariffQuota ? `${h.quotaUsedTon}/${h.quotaVolumeTon}t` : 'Không', h.importControlNote || ''])
+                }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="file" size={14} /> Xuất Excel (.xlsx)</button>
+                <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
+                  title: 'BIỂU THUẾ HS CODE ĐA FTA & HẠN NGẠCH', fileName: 'MiniOrigin-HS-Tariff.pdf',
+                  headers: ['HS Code', 'Mô tả', 'MFN', 'ATIGA', 'ACFTA', 'AKFTA', 'EVFTA', 'PSR'],
+                  rows: (hsData.items || []).map(h => [h.hsCode, h.descriptionVi, `${h.mfnTaxRatePct}%`, `${h.atigaTaxPct}%`, `${h.acftaTaxPct}%`, `${h.akftaTaxPct}%`, `${h.evftaTaxPct}%`, h.psrRule])
+                }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="printer" size={14} /> In / Tải PDF</button>
               </div>
+            </div>
+            <div className="filter-bar">
+              <div className="f-item"><label>Tìm HS Code / Mô tả hàng</label><input placeholder="Tìm HS Code / mô tả..." value={hsQ} onChange={e => setHsQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && load(1, pageSize)} /></div>
+              <div className="f-item" style={{ maxWidth: 165 }}>
+                <label>Tra cứu tiết kiệm theo FTA</label>
+                <select value={lookupFta} onChange={e => setLookupFta(e.target.value)}>
+                  <option value="ACFTA">ACFTA (Form E)</option>
+                  <option value="ATIGA">ATIGA (Form D)</option>
+                  <option value="AKFTA">AKFTA (Form AK)</option>
+                  <option value="EVFTA">EVFTA (EUR.1)</option>
+                </select>
+              </div>
+              <div className="f-item" style={{ maxWidth: 160 }}>
+                <label>Trị giá lô mẫu FOB ($)</label>
+                <input type="number" value={lookupFob} onChange={e => setLookupFob(Number(e.target.value || 10000))} />
+              </div>
+              <button type="button" className="btn ghost sm" onClick={() => load(1, pageSize)}><Icon name="search" size={14} /> Tra cứu</button>
             </div>
             <div className="table-wrap">
               <table>
-                <thead><tr><th>HS Code</th><th>Mô tả hàng hóa</th><th className="right">MFN (%)</th><th className="right">FTA (%)</th><th>Quy tắc PSR</th><th className="right">RVC Min</th><th></th></tr></thead>
+                <thead><tr><th>HS Code</th><th>Mô tả hàng hóa</th><th className="right">MFN %</th><th className="right">ATIGA / ACFTA / AKFTA / EVFTA</th><th>Quy tắc PSR</th><th>Hạn ngạch & Chuyên ngành</th><th className="right">Tiết kiệm ({lookupFta})</th><th></th></tr></thead>
                 <tbody>
-                  {(hsData.items || []).map(h => (
-                    <tr key={h.id}>
-                      <td className="mono" style={{ fontWeight: 700 }}>{h.hsCode}</td>
-                      <td>{h.descriptionVi}</td>
-                      <td className="right tnum muted">{h.mfnTaxRatePct}%</td>
-                      <td className="right tnum" style={{ color: 'var(--ok)', fontWeight: 700 }}>{h.ftaTaxRatePct}%</td>
-                      <td><Badge text={h.psrRule} css="primary" /></td>
-                      <td className="right tnum">{h.rvcMinPct}%</td>
-                      <td className="right"><button type="button" className="btn gray xs" onClick={async () => {
-                        if (!confirm(`Xóa HS ${h.hsCode}?`)) return
-                        await api.deleteHsCode(h.id); load()
-                      }}><Icon name="trash" size={12} /></button></td>
-                    </tr>
-                  ))}
+                  {(hsData.items || []).map(h => {
+                    const lk = lookupRes.find(x => x.id === h.id)
+                    return (
+                      <tr key={h.id}>
+                        <td className="mono" style={{ fontWeight: 700 }}>{h.hsCode}</td>
+                        <td>{h.descriptionVi}</td>
+                        <td className="right tnum muted">{h.mfnTaxRatePct}%</td>
+                        <td className="right tnum mono">{h.atigaTaxPct}% / {h.acftaTaxPct}% / {h.akftaTaxPct}% / {h.evftaTaxPct}%</td>
+                        <td><Badge text={h.psrRule} css="primary" /></td>
+                        <td>
+                          {h.hasTariffQuota ? <Badge text={`TRQ ${h.quotaUsedTon}/${h.quotaVolumeTon}t (${lk?.quotaUsedPct ?? 0}%)`} css="warning" /> : <span className="muted">Không hạn ngạch</span>}
+                          {h.importControlNote && <div className="muted" style={{ fontSize: 11 }}>{h.importControlNote}</div>}
+                        </td>
+                        <td className="right tnum" style={{ color: 'var(--ok)', fontWeight: 700 }}>{lk ? fmtUsd(lk.dutySavedUsd) : '—'}</td>
+                        <td className="right"><button type="button" className="btn gray xs" onClick={async () => {
+                          if (!confirm(`Xóa HS ${h.hsCode}?`)) return
+                          await api.deleteHsCode(h.id); load()
+                        }}><Icon name="trash" size={12} /></button></td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>

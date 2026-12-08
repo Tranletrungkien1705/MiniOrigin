@@ -20,6 +20,7 @@ public class AppDbContext : DbContext
     public DbSet<HsCodeMaster> HsCodes => Set<HsCodeMaster>();
     public DbSet<ProductBomItem> BomItems => Set<ProductBomItem>();
     public DbSet<CoCertificate> CoCertificates => Set<CoCertificate>();
+    public DbSet<CustomsDeclaration> CustomsDeclarations => Set<CustomsDeclaration>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -76,6 +77,12 @@ public class AppDbContext : DbContext
             e.HasIndex(x => new { x.OrgId, x.HsCode }).IsUnique();
             e.Property(x => x.MfnTaxRatePct).HasPrecision(9, 2);
             e.Property(x => x.FtaTaxRatePct).HasPrecision(9, 2);
+            e.Property(x => x.AtigaTaxPct).HasPrecision(9, 2);
+            e.Property(x => x.AcftaTaxPct).HasPrecision(9, 2);
+            e.Property(x => x.AkftaTaxPct).HasPrecision(9, 2);
+            e.Property(x => x.EvftaTaxPct).HasPrecision(9, 2);
+            e.Property(x => x.QuotaVolumeTon).HasPrecision(18, 2);
+            e.Property(x => x.QuotaUsedTon).HasPrecision(18, 2);
             e.Property(x => x.RvcMinPct).HasPrecision(9, 2);
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
@@ -97,7 +104,18 @@ public class AppDbContext : DbContext
             e.Property(x => x.MfnDutyRatePct).HasPrecision(9, 2);
             e.Property(x => x.FtaDutyRatePct).HasPrecision(9, 2);
             e.Property(x => x.DutySavedAmount).HasPrecision(18, 2);
+            e.Property(x => x.RvcBuildUpPct).HasPrecision(9, 2);
             e.HasOne(x => x.Lot).WithMany().HasForeignKey(x => x.LotId);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<CustomsDeclaration>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.DeclNo }).IsUnique();
+            e.Property(x => x.FobValueUsd).HasPrecision(18, 2);
+            e.Property(x => x.MfnDutyUsd).HasPrecision(18, 2);
+            e.Property(x => x.FtaDutyUsd).HasPrecision(18, 2);
+            e.Property(x => x.DutySavedUsd).HasPrecision(18, 2);
+            e.HasOne(x => x.CoCertificate).WithMany().HasForeignKey(x => x.CoCertificateId);
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
     }

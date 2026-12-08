@@ -5,6 +5,8 @@ import { Icon } from './components/Ui'
 import { Dashboard, Lots } from './pages/DashboardLots'
 import { CoCertificates, EpcisTimeline, OriginBi } from './pages/CoEpcisBi'
 import { Products, Glns, Ctes, FtasHs, Orgs, Trace } from './pages/MastersTrace'
+import { RvcSimulatorPage } from './pages/RvcSimulatorPage'
+import { CustomsPage } from './pages/CustomsPage'
 
 const MODULES = [
   {
@@ -17,9 +19,11 @@ const MODULES = [
   },
   {
     key: 'trace', label: 'Truy xuất & C/O FTA', icon: 'cert', path: '/co-certificates',
-    match: (p) => p.startsWith('/lots') || p.startsWith('/co-certificates') || p.startsWith('/epcis') || p.toLowerCase().startsWith('/trace'),
+    match: (p) => p.startsWith('/lots') || p.startsWith('/co-certificates') || p.startsWith('/rvc-simulator') || p.startsWith('/customs') || p.startsWith('/epcis') || p.toLowerCase().startsWith('/trace'),
     subs: [
       { to: '/co-certificates', label: 'C/O Form E / Form D', icon: 'cert', group: 'Nghiệp vụ cốt lõi' },
+      { to: '/rvc-simulator', label: 'RVC & Cộng gộp FTA', icon: 'sliders', group: 'Nghiệp vụ cốt lõi' },
+      { to: '/customs', label: 'Hải quan & Nợ C/O', icon: 'shield', group: 'Nghiệp vụ cốt lõi' },
       { to: '/lots', label: 'Lô sản xuất & Phả hệ', icon: 'box', group: 'Nghiệp vụ cốt lõi' },
       { to: '/epcis', label: 'Chuỗi sự kiện EPCIS', icon: 'activity', group: 'Nghiệp vụ cốt lõi' },
       { to: '/trace', label: 'Tra cứu & QR công khai', icon: 'search', group: 'Công khai' }
@@ -44,9 +48,12 @@ function Layout({ orgState, reloadOrgs }) {
   const loc = useLocation()
   const nav = useNavigate()
   const [collapsed, setCollapsed] = useState(false)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [subFilter, setSubFilter] = useState('')
   const [cmdOpen, setCmdOpen] = useState(false)
   const [cmdQ, setCmdQ] = useState('')
+
+  useEffect(() => { setMobileNavOpen(false) }, [loc.pathname])
 
   const activeMod = useMemo(() => MODULES.find(m => m.match(loc.pathname)) || MODULES[0], [loc.pathname])
   const activeSub = useMemo(() => ALL_SUBS.find(s => loc.pathname === s.to || (s.to !== '/' && loc.pathname.startsWith(s.to))) || activeMod.subs[0], [activeMod, loc.pathname])
@@ -66,6 +73,8 @@ function Layout({ orgState, reloadOrgs }) {
       { label: 'Bảng điều khiển tổng quan', cat: 'Điều hành', to: '/' },
       { label: 'Báo cáo Origin Compliance BI', cat: 'Điều hành', to: '/reports' },
       { label: 'Quy trình Chứng nhận C/O Form E / Form D', cat: 'Nghiệp vụ', to: '/co-certificates' },
+      { label: 'Mô phỏng RVC Đa FTA & Cộng gộp BOM', cat: 'Nghiệp vụ', to: '/rvc-simulator' },
+      { label: 'Quản lý Tờ khai Hải quan VNACCS & Nợ C/O', cat: 'Nghiệp vụ', to: '/customs' },
       { label: 'Quản lý Lô sản xuất & Phả hệ', cat: 'Nghiệp vụ', to: '/lots' },
       { label: 'Tạo lô sản xuất mới', cat: 'Thao tác', to: '/lots?new=1' },
       { label: 'Chuỗi sự kiện EPCIS CTE Timeline', cat: 'Nghiệp vụ', to: '/epcis' },
@@ -90,6 +99,9 @@ function Layout({ orgState, reloadOrgs }) {
   return (
     <div className="vc-shell">
       <header className="vc-topbar">
+        <button type="button" className="mobile-menu-btn" aria-label="Mở menu" onClick={() => setMobileNavOpen(o => !o)}>
+          <Icon name="menu" size={20} />
+        </button>
         <div className="vc-brand" onClick={() => nav('/')}>
           <div className="vc-brand-mark"><Icon name="brand" size={18} /></div>
           <div>
@@ -133,7 +145,8 @@ function Layout({ orgState, reloadOrgs }) {
       </header>
 
       <div className="vc-body">
-        <aside className={`vc-sidebar ${collapsed ? 'collapsed' : ''}`}>
+        {mobileNavOpen && <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} />}
+        <aside className={`vc-sidebar ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="vc-sidebar-head">
             <span className="vc-sidebar-title">Danh mục & Nghiệp vụ</span>
             <button type="button" className="vc-collapse-btn" onClick={() => setCollapsed(c => !c)} aria-label="Thu gọn menu">
@@ -149,7 +162,7 @@ function Layout({ orgState, reloadOrgs }) {
               return (
                 <React.Fragment key={s.to}>
                   {showGroup && <div className="vc-nav-group">{s.group}</div>}
-                  <NavLink to={s.to} end={s.end} className={({ isActive }) => `vc-sublink ${isActive ? 'active' : ''}`}>
+                  <NavLink to={s.to} end={s.end} onClick={() => setMobileNavOpen(false)} className={({ isActive }) => `vc-sublink ${isActive ? 'active' : ''}`}>
                     <Icon name={s.icon} size={15} />
                     <span>{s.label}</span>
                   </NavLink>
@@ -222,6 +235,8 @@ export default function App() {
         <Route index element={<Dashboard />} />
         <Route path="lots" element={<Lots />} />
         <Route path="co-certificates" element={<CoCertificates />} />
+        <Route path="rvc-simulator" element={<RvcSimulatorPage />} />
+        <Route path="customs" element={<CustomsPage />} />
         <Route path="epcis" element={<EpcisTimeline />} />
         <Route path="reports" element={<OriginBi />} />
         <Route path="products" element={<Products />} />

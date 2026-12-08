@@ -159,6 +159,8 @@ function CoDetailDrawer({ id, onClose, onChanged }) {
   const [rvc, setRvc] = useState({ fob: 0, vnm: 0, vom: 0, criterion: 'RVC' })
   const [actor, setActor] = useState('')
   const [rejectReason, setRejectReason] = useState('')
+  const [dossier, setDossier] = useState({ commercialInvoice: true, packingList: true, billOfLading: false, bomRvcTable: false, supplierDeclaration: false, processFlowchart: false })
+  const [xmlModal, setXmlModal] = useState('')
   const [msg, setMsg] = useState(null)
 
   const load = async () => {
@@ -166,6 +168,17 @@ function CoDetailDrawer({ id, onClose, onChanged }) {
     setC(r.data)
     setHsInput(r.data.hsCode || '')
     setRvc({ fob: r.data.fobTotalValue || 0, vnm: r.data.vnmTotalValue || 0, vom: r.data.vomTotalValue || 0, criterion: r.data.criterionUsed || 'RVC' })
+    try {
+      const dj = JSON.parse(r.data.dossierChecklistJson || '{}')
+      setDossier({
+        commercialInvoice: !!dj.commercialInvoice,
+        packingList: !!dj.packingList,
+        billOfLading: !!dj.billOfLading,
+        bomRvcTable: !!dj.bomRvcTable,
+        supplierDeclaration: !!dj.supplierDeclaration,
+        processFlowchart: !!dj.processFlowchart
+      })
+    } catch { /* ignore */ }
   }
   useEffect(() => { load() }, [id])
 
@@ -205,9 +218,17 @@ function CoDetailDrawer({ id, onClose, onChanged }) {
               </>
             )}
           </div>
-          <button type="button" className="btn ghost sm" onClick={() => api.exportCoCertificatePdf(c.id).catch(e => setMsg({ ok: false, text: e.message }))}>
-            <Icon name="printer" size={14} /> In / Tải C/O PDF
-          </button>
+          <div className="row" style={{ gap: 6 }}>
+            <button type="button" className="btn ghost sm" onClick={() => api.getCoEcosysXml(c.id).then(setXmlModal).catch(e => setMsg({ ok: false, text: e.message }))}>
+              <Icon name="file" size={14} /> XML ECOSYS
+            </button>
+            <button type="button" className="btn ghost sm" onClick={() => api.exportCoDossierPdf(c.id).catch(e => setMsg({ ok: false, text: e.message }))}>
+              <Icon name="printer" size={14} /> Hồ sơ PDF
+            </button>
+            <button type="button" className="btn sm" onClick={() => api.exportCoCertificatePdf(c.id).catch(e => setMsg({ ok: false, text: e.message }))}>
+              <Icon name="printer" size={14} /> C/O PDF
+            </button>
+          </div>
         </>
       }
     >
@@ -282,7 +303,7 @@ function CoDetailDrawer({ id, onClose, onChanged }) {
       </div>
 
       {/* Step 3 & 4: Approve -> Issue */}
-      <div className="card" style={{ background: 'var(--brand-soft)', borderColor: 'var(--brand-border)', marginBottom: 0 }}>
+      <div className="card" style={{ background: 'var(--brand-soft)', borderColor: 'var(--brand-border)' }}>
         <div className="section-h" style={{ marginTop: 0 }}>Bước 3 & 4: Phê duyệt Compliance & Cấp số C/O chính thức</div>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <div className="muted">
@@ -299,6 +320,46 @@ function CoDetailDrawer({ id, onClose, onChanged }) {
           </div>
         </div>
       </div>
+
+      {/* Bộ chứng từ Dossier & SHA-256 Verification Hash */}
+      <div className="card" style={{ marginBottom: 0 }}>
+        <div className="section-h" style={{ marginTop: 0 }}>
+          <span>Bộ chứng từ Kiểm định Xuất xứ (Dossier · Lưu trữ 5 năm)</span>
+          {c.verificationHash && <span className="pill mono">Hash: {c.verificationHash}</span>}
+        </div>
+        <div className="form-grid" style={{ marginBottom: 10 }}>
+          {[
+            ['commercialInvoice', 'Hóa đơn thương mại (Invoice)'],
+            ['packingList', 'Phiếu đóng gói (Packing List)'],
+            ['billOfLading', 'Vận đơn (B/L / AWB)'],
+            ['bomRvcTable', 'Bảng kê BOM & Tính RVC'],
+            ['supplierDeclaration', 'Cam kết xuất xứ NCC (LTSD)'],
+            ['processFlowchart', 'Sơ đồ quy trình sản xuất']
+          ].map(([k, lbl]) => (
+            <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 7, margin: 0 }}>
+              <input type="checkbox" checked={!!dossier[k]} onChange={e => setDossier({ ...dossier, [k]: e.target.checked })} />
+              <span>{lbl}</span>
+            </label>
+          ))}
+        </div>
+        <button type="button" className="btn ghost sm" onClick={() => run(() => api.updateCoDossier(c.id, dossier))}>
+          Lưu Bộ chứng từ & Cập nhật Verification Hash
+        </button>
+      </div>
+
+      {xmlModal && (
+        <Modal wide title={`XML ECOSYS — ${c.coNumber}`} onClose={() => setXmlModal('')} footer={
+          <>
+            <button type="button" className="btn ghost sm" onClick={() => navigator.clipboard?.writeText(xmlModal)}>Copy XML</button>
+            <button type="button" className="btn sm" onClick={() => {
+              const blob = new Blob([xmlModal], { type: 'application/xml;charset=utf-8' })
+              const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = `${c.coNumber}-ecosys.xml`; a.click(); URL.revokeObjectURL(u)
+            }}>Tải tệp .xml</button>
+          </>
+        }>
+          <pre className="mono" style={{ fontSize: 11.5, background: '#0f172a', color: '#e2e8f0', padding: 14, borderRadius: 8, overflowX: 'auto', maxHeight: 420 }}>{xmlModal}</pre>
+        </Modal>
+      )}
     </Drawer>
   )
 }
@@ -574,6 +635,15 @@ export function OriginBi() {
           <div className="kpi-val">{s.e2eCompletenessPct}%</div>
           <div className="kpi-sub"><span>{s.totalLots} lô · Thu hồi: {s.recalledLots}</span></div>
         </div>
+        {bi.customsSummary && (
+          <div className="kpi">
+            <div className="kpi-top"><span className="kpi-label">Hải quan & Nợ C/O 30d</span><div className="kpi-icon"><Icon name="shield" size={17} /></div></div>
+            <div className="kpi-val" style={{ color: bi.customsSummary.overdueCoDebtCount > 0 ? 'var(--err)' : 'var(--ok)' }}>
+              {bi.customsSummary.greenCount}/{bi.customsSummary.totalDeclarations} Xanh
+            </div>
+            <div className="kpi-sub"><span>Nợ C/O: {bi.customsSummary.pendingCoDebtCount + bi.customsSummary.overdueCoDebtCount} · Hồ sơ 5 năm: {bi.customsSummary.archive5YrReadyCount}</span></div>
+          </div>
+        )}
       </div>
 
       <div className="charts-grid">
@@ -651,6 +721,51 @@ export function OriginBi() {
           </table>
         </div>
       </div>
+
+      {(bi.dutySavingsByFta?.length > 0 || bi.coDebtAlerts?.length > 0) && (
+        <div className="charts-grid">
+          <div className="card">
+            <div className="card-header"><h2 className="card-title">Tiết kiệm Thuế Quan theo Hiệp định FTA</h2></div>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Hiệp định</th><th className="right">Số C/O</th><th className="right">Đã cấp</th><th className="right">FOB ($)</th><th className="right">Tiết kiệm ($)</th></tr></thead>
+                <tbody>
+                  {(bi.dutySavingsByFta || []).map(x => (
+                    <tr key={x.ftaCode}>
+                      <td><Badge text={x.ftaCode} css="primary" /></td>
+                      <td className="right tnum">{x.coCount}</td>
+                      <td className="right tnum">{x.issuedCount}</td>
+                      <td className="right tnum">{fmtUsd(x.fobValue)}</td>
+                      <td className="right tnum" style={{ color: 'var(--ok)', fontWeight: 700 }}>{fmtUsd(x.dutySaved)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card-header"><h2 className="card-title">Cảnh báo Tờ khai Nợ C/O / Rủi ro Truy thu MFN</h2></div>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Số tờ khai</th><th>Luồng</th><th>HS Code</th><th className="right">Thuế treo ($)</th><th>Hạn C/O</th></tr></thead>
+                <tbody>
+                  {(bi.coDebtAlerts || []).map(a => (
+                    <tr key={a.id}>
+                      <td className="mono" style={{ fontWeight: 700 }}>{a.declNo}</td>
+                      <td><Badge text={a.channelColor} css={a.channelColor === 'Red' ? 'danger' : 'warning'} /></td>
+                      <td className="mono">{a.hsCode}</td>
+                      <td className="right tnum" style={{ color: 'var(--err)', fontWeight: 700 }}>{fmtUsd(a.dutySavedUsd)}</td>
+                      <td><Badge text={a.coDebtStatus === 'Overdue' ? `Quá hạn (${Math.abs(a.daysRemaining)}d)` : `Còn ${Math.max(0, a.daysRemaining)}d`} css={a.coDebtStatus === 'Overdue' ? 'danger' : 'warning'} /></td>
+                    </tr>
+                  ))}
+                  {(bi.coDebtAlerts || []).length === 0 && <tr><td colSpan={5} className="muted" style={{ padding: 16 }}>Không có tờ khai nợ C/O tồn đọng.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   )
 }

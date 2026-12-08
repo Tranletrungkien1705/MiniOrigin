@@ -379,6 +379,8 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
         {
             HsCode = r.HsCode ?? "", DescriptionVi = r.DescriptionVi ?? "",
             MfnTaxRatePct = r.MfnTaxRatePct, FtaTaxRatePct = r.FtaTaxRatePct,
+            AtigaTaxPct = r.AtigaTaxPct, AcftaTaxPct = r.AcftaTaxPct, AkftaTaxPct = r.AkftaTaxPct, EvftaTaxPct = r.EvftaTaxPct,
+            HasTariffQuota = r.HasTariffQuota, QuotaVolumeTon = r.QuotaVolumeTon, QuotaUsedTon = r.QuotaUsedTon, ImportControlNote = r.ImportControlNote,
             PsrRule = r.PsrRule ?? "RVC(40%)", RvcMinPct = r.RvcMinPct, IsActive = r.IsActive
         });
         return ok ? Ok(new { ok, msg, id }) : BadRequest(new { error = msg });
@@ -391,6 +393,8 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
         {
             HsCode = r.HsCode ?? "", DescriptionVi = r.DescriptionVi ?? "",
             MfnTaxRatePct = r.MfnTaxRatePct, FtaTaxRatePct = r.FtaTaxRatePct,
+            AtigaTaxPct = r.AtigaTaxPct, AcftaTaxPct = r.AcftaTaxPct, AkftaTaxPct = r.AkftaTaxPct, EvftaTaxPct = r.EvftaTaxPct,
+            HasTariffQuota = r.HasTariffQuota, QuotaVolumeTon = r.QuotaVolumeTon, QuotaUsedTon = r.QuotaUsedTon, ImportControlNote = r.ImportControlNote,
             PsrRule = r.PsrRule ?? "RVC(40%)", RvcMinPct = r.RvcMinPct, IsActive = r.IsActive
         });
         return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
@@ -486,6 +490,81 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
         return ok ? Ok(new { ok, msg, cert = cert != null ? ToCoDto(cert) : null }) : BadRequest(new { ok, error = msg });
     }
 
+    // ── Multi-FTA Rules-of-Origin RVC Calculator, Cumulation, HS Tariff/Quota, Dossier & Customs ──
+    [HttpPost("origin/evaluate-rvc")]
+    public async Task<IActionResult> EvaluateRvc([FromBody] EvaluateMultiFtaRvcReq req)
+        => Ok(await svc.EvaluateMultiFtaRvcAsync(req));
+
+    [HttpPost("origin/simulate-cumulation")]
+    public async Task<IActionResult> SimulateCumulation([FromBody] CumulationSimReq req)
+        => Ok(await svc.SimulateBomCumulationAsync(req));
+
+    [HttpGet("hs-codes/lookup")]
+    public async Task<IActionResult> LookupHsTariff([FromQuery] string? q = null, [FromQuery] string? ftaCode = "ACFTA", [FromQuery] decimal fobValue = 10000m)
+        => Ok(await svc.LookupHsTariffAsync(q, ftaCode, fobValue));
+
+    [HttpPost("co-certificates/{id:int}/dossier")]
+    public async Task<IActionResult> UpdateCoDossier(int id, [FromBody] DossierUpdateReq req)
+    {
+        var (ok, msg, cert) = await svc.UpdateCoDossierAsync(id, req);
+        return ok ? Ok(new { ok, msg, cert = cert != null ? ToCoDto(cert) : null }) : BadRequest(new { ok, error = msg });
+    }
+
+    [HttpGet("customs")]
+    public async Task<IActionResult> Customs([FromQuery] string? channel = null, [FromQuery] string? debtStatus = null, [FromQuery] string? q = null, [FromQuery] int? page = null, [FromQuery] int? pageSize = null)
+    {
+        var all = (await svc.CustomsDeclarationsAsync(channel, debtStatus, q)).Select(d => new
+        {
+            d.Id, d.DeclNo, d.PortName, d.ChannelColor, d.CoCertificateId, d.CoNumber,
+            d.HsCode, d.ProductSummary, d.FobValueUsd, d.MfnDutyUsd, d.FtaDutyUsd, d.DutySavedUsd,
+            d.CoDebtStatus, d.CoDueDate, d.RegisteredAt, d.ClearedAt, d.Notes,
+            daysRemaining = d.CoDueDate.HasValue ? (int)Math.Ceiling((d.CoDueDate.Value - DateTime.UtcNow).TotalDays) : (int?)null
+        }).ToList();
+        return page.HasValue ? Ok(OriginService.Paginate(all, page.Value, pageSize ?? 15)) : Ok(all);
+    }
+
+    [HttpPost("customs")]
+    public async Task<IActionResult> CreateCustoms([FromBody] CustomsReq r)
+    {
+        var (ok, msg, id) = await svc.UpsertCustomsDeclarationAsync(null, new CustomsDeclaration
+        {
+            DeclNo = r.DeclNo ?? "", PortName = r.PortName ?? "Cảng Cát Lái", ChannelColor = r.ChannelColor ?? "Green",
+            CoCertificateId = r.CoCertificateId, CoNumber = r.CoNumber, HsCode = r.HsCode ?? "",
+            ProductSummary = r.ProductSummary ?? "", FobValueUsd = r.FobValueUsd,
+            MfnDutyUsd = r.MfnDutyUsd, FtaDutyUsd = r.FtaDutyUsd, DutySavedUsd = r.DutySavedUsd,
+            CoDebtStatus = r.CoDebtStatus ?? "Cleared", CoDueDate = r.CoDueDate, Notes = r.Notes
+        });
+        return ok ? Ok(new { ok, msg, id }) : BadRequest(new { error = msg });
+    }
+
+    [HttpPut("customs/{id:int}")]
+    public async Task<IActionResult> UpdateCustoms(int id, [FromBody] CustomsReq r)
+    {
+        var (ok, msg, _) = await svc.UpsertCustomsDeclarationAsync(id, new CustomsDeclaration
+        {
+            DeclNo = r.DeclNo ?? "", PortName = r.PortName ?? "Cảng Cát Lái", ChannelColor = r.ChannelColor ?? "Green",
+            CoCertificateId = r.CoCertificateId, CoNumber = r.CoNumber, HsCode = r.HsCode ?? "",
+            ProductSummary = r.ProductSummary ?? "", FobValueUsd = r.FobValueUsd,
+            MfnDutyUsd = r.MfnDutyUsd, FtaDutyUsd = r.FtaDutyUsd, DutySavedUsd = r.DutySavedUsd,
+            CoDebtStatus = r.CoDebtStatus ?? "Cleared", CoDueDate = r.CoDueDate, Notes = r.Notes
+        });
+        return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
+    }
+
+    [HttpPost("customs/{id:int}/clear")]
+    public async Task<IActionResult> ClearCustomsCoDebt(int id, [FromBody] ClearCoDebtReq r)
+    {
+        var (ok, msg, decl) = await svc.ClearCustomsCoDebtAsync(id, r.CoNumber, r.CoCertificateId);
+        return ok ? Ok(new { ok, msg, decl }) : BadRequest(new { ok, error = msg });
+    }
+
+    [HttpDelete("customs/{id:int}")]
+    public async Task<IActionResult> DeleteCustoms(int id)
+    {
+        var (ok, msg) = await svc.DeleteCustomsDeclarationAsync(id);
+        return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
+    }
+
     // ── Orgs & Tenant Switcher ──────────────────────────────────────────────
     [HttpGet("orgs")]
     public async Task<IActionResult> Orgs([FromQuery] string? q = null, [FromQuery] int? page = null, [FromQuery] int? pageSize = null)
@@ -574,9 +653,10 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
     {
         c.Id, c.CoNumber, c.FormType, c.FtaCode, c.LotId, c.LotCode, c.ProductId, c.ProductName,
         c.HsCode, c.DestinationCountry, c.FobTotalValue, c.VnmTotalValue, c.VomTotalValue,
-        c.CalculatedRvcPct, c.RvcThresholdPct, c.CriterionUsed, c.MfnDutyRatePct, c.FtaDutyRatePct, c.DutySavedAmount,
+        c.CalculatedRvcPct, c.RvcThresholdPct, c.RvcBuildUpPct, c.CumulationApplied, c.CriterionUsed, c.MfnDutyRatePct, c.FtaDutyRatePct, c.DutySavedAmount,
         status = (int)c.Status, statusText = Ui.CoStatus(c.Status).text, statusCss = Ui.CoStatus(c.Status).css,
-        c.VerifiedBy, c.VerifiedAt, c.ApprovedBy, c.ApprovedAt, c.IssuedAt, c.RejectionReason, c.Notes, c.CreatedAt
+        c.VerifiedBy, c.VerifiedAt, c.ApprovedBy, c.ApprovedAt, c.IssuedAt, c.RejectionReason, c.Notes,
+        c.DossierChecklistJson, c.VerificationHash, c.CreatedAt
     };
 
     private static object MapTrace(LotTrace t) => new
@@ -607,10 +687,12 @@ public class LotStatusReq { public int Status { get; set; } }
 public class EventReq { public int CteId { get; set; } public int? GlnId { get; set; } public DateTime When { get; set; } public string? Operator { get; set; } public string? Note { get; set; } public string? BizStep { get; set; } public string? Disposition { get; set; } public Dictionary<string, string>? Kde { get; set; } }
 public class LinkReq { public string? ParentCode { get; set; } public decimal? Quantity { get; set; } }
 public class FtaReq { public string? Code { get; set; } public string? Name { get; set; } public string? CoFormName { get; set; } public decimal DefaultRvcThresholdPct { get; set; } = 40; public decimal DeMinimisPct { get; set; } = 10; public int CoValidityMonths { get; set; } = 12; public string? MemberCountries { get; set; } public bool IsActive { get; set; } = true; }
-public class HsReq { public string? HsCode { get; set; } public string? DescriptionVi { get; set; } public decimal MfnTaxRatePct { get; set; } = 15; public decimal FtaTaxRatePct { get; set; } = 0; public string? PsrRule { get; set; } public decimal RvcMinPct { get; set; } = 40; public bool IsActive { get; set; } = true; }
+public class HsReq { public string? HsCode { get; set; } public string? DescriptionVi { get; set; } public decimal MfnTaxRatePct { get; set; } = 15; public decimal FtaTaxRatePct { get; set; } = 0; public decimal AtigaTaxPct { get; set; } = 0; public decimal AcftaTaxPct { get; set; } = 0; public decimal AkftaTaxPct { get; set; } = 0; public decimal EvftaTaxPct { get; set; } = 5; public bool HasTariffQuota { get; set; } public decimal QuotaVolumeTon { get; set; } public decimal QuotaUsedTon { get; set; } public string? ImportControlNote { get; set; } public string? PsrRule { get; set; } public decimal RvcMinPct { get; set; } = 40; public bool IsActive { get; set; } = true; }
 public class CoReq { public string? CoNumber { get; set; } public string? FormType { get; set; } public string? FtaCode { get; set; } public int? LotId { get; set; } public string? LotCode { get; set; } public string? ProductName { get; set; } public string? HsCode { get; set; } public string? DestinationCountry { get; set; } public decimal FobTotalValue { get; set; } public decimal VnmTotalValue { get; set; } public decimal VomTotalValue { get; set; } public decimal RvcThresholdPct { get; set; } = 40; public string? Notes { get; set; } }
 public class VerifyHsReq { public string? HsCode { get; set; } public string? Actor { get; set; } }
 public class CalcRvcReq { public decimal FobTotalValue { get; set; } public decimal VnmTotalValue { get; set; } public decimal VomTotalValue { get; set; } public string? Criterion { get; set; } }
 public class ActorReq { public string? Actor { get; set; } }
 public class RejectCoReq { public string? Reason { get; set; } }
 public class OrgReq { public string? Code { get; set; } public string? Name { get; set; } public string? TaxCode { get; set; } public string? ExporterRegNo { get; set; } public string? DefaultCurrency { get; set; } public bool IsActive { get; set; } = true; }
+public class CustomsReq { public string? DeclNo { get; set; } public string? PortName { get; set; } public string? ChannelColor { get; set; } public int? CoCertificateId { get; set; } public string? CoNumber { get; set; } public string? HsCode { get; set; } public string? ProductSummary { get; set; } public decimal FobValueUsd { get; set; } public decimal MfnDutyUsd { get; set; } public decimal FtaDutyUsd { get; set; } public decimal DutySavedUsd { get; set; } public string? CoDebtStatus { get; set; } public DateTime? CoDueDate { get; set; } public string? Notes { get; set; } }
+public class ClearCoDebtReq { public string? CoNumber { get; set; } public int? CoCertificateId { get; set; } }

@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net;
+using System.Text;
 using System.Text.Json;
 using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +23,9 @@ public interface IOriginExportService
     Task<byte[]> ExportOriginPdfAsync();
     Task<byte[]?> ExportLotCertificatePdfAsync(int lotId);
     Task<byte[]?> ExportCoCertificatePdfAsync(int coId);
+    Task<byte[]?> ExportCoDossierPdfAsync(int coId);
+    Task<string?> ExportCoEcosysXmlAsync(int coId);
+    Task<byte[]> ExportCustomsExcelAsync();
     Task<byte[]> ExportOriginBiExcelAsync();
     Task<byte[]> ExportOriginBiPdfAsync();
     byte[] ExportTableExcel(TableExportRequest req);
@@ -302,6 +307,131 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
         return pdf.Finish();
     }
 
+    public async Task<byte[]?> ExportCoDossierPdfAsync(int coId)
+    {
+        var co = await db.CoCertificates.Include(c => c.Lot).FirstOrDefaultAsync(c => c.Id == coId);
+        if (co == null) return null;
+        var orgName = await ResolveOrgNameAsync();
+        var bom = co.ProductId.HasValue
+            ? await db.BomItems.Where(b => b.ProductId == co.ProductId.Value).ToListAsync()
+            : new List<ProductBomItem>();
+        var customs = await db.CustomsDeclarations
+            .Where(d => d.CoCertificateId == co.Id || (d.CoNumber != null && d.CoNumber == co.CoNumber))
+            .ToListAsync();
+
+        Dictionary<string, bool> checklist;
+        try { checklist = JsonSerializer.Deserialize<Dictionary<string, bool>>(co.DossierChecklistJson) ?? new(); }
+        catch { checklist = new(); }
+        bool HasDoc(string key) => checklist.TryGetValue(key, out var v) && v;
+
+        using var pdf = new LowMemPdfWriter(
+            $"MINIORIGIN DOSSIER · BỘ CHỨNG TỪ KIỂM ĐỊNH C/O {co.FormType.ToUpperInvariant()}",
+            $"HỒ SƠ XÁC MINH XUẤT XỨ & LƯU TRỮ 5 NĂM — {co.CoNumber}",
+            $"Đơn vị: {orgName} · FTA: {co.FtaCode} · Hash xác thực: {co.VerificationHash ?? "PENDING"}",
+            $"Ngày xuất: {DateTime.Now:dd/MM/yyyy HH:mm}",
+            $"MiniOrigin Compliance Vault · {co.CoNumber}",
+            landscape: false);
+
+        pdf.AddSectionHeading("I. THÔNG TIN ĐỊNH DANH & KẾT QUẢ RVC BUILD-DOWN / BUILD-UP");
+        pdf.AddKeyValueGridWithQr(
+        [
+            ("Số C/O / Trạng thái", $"{co.CoNumber} ({Ui.CoStatus(co.Status).text})"),
+            ("Hiệp định / Mẫu", $"{co.FtaCode} — {co.FormType}"),
+            ("Mã lô / HS Code", $"{co.LotCode} · HS {co.HsCode}"),
+            ("Tiêu chí / Cộng gộp", $"{co.CriterionUsed} · {(co.CumulationApplied ? "Có cộng gộp FTA" : "Không cộng gộp")}"),
+            ("RVC Build-Down / Build-Up", $"{co.CalculatedRvcPct:0.00}% / {co.RvcBuildUpPct:0.00}% (Ngưỡng >= {co.RvcThresholdPct:0.#}%)"),
+            ("Tiết kiệm thuế FTA", $"${co.DutySavedAmount:N2} ({co.MfnDutyRatePct:0.#}% -> {co.FtaDutyRatePct:0.#}%)")
+        ], $"https://miniorigin.app/trace/{co.LotCode}", co.CoNumber);
+
+        pdf.AddSectionHeading("II. BẢNG KIỂM ĐỊNH BỘ CHỨNG TỪ (ND 31/2018/ND-CP & TT 05/2018/TT-BCT)");
+        pdf.AddTable(
+            ["STT", "Chứng từ bắt buộc trong bộ hồ sơ", "Tình trạng", "Ghi chú tuân thủ"],
+            [0.4, 2.6, 1.0, 2.2],
+            [
+                ["1", "Hóa đơn thương mại (Commercial Invoice)", HasDoc("commercialInvoice") ? "Đầy đủ" : "Thiếu", "Đối chiếu trị giá FOB xuất khẩu"],
+                ["2", "Phiếu đóng gói hàng hóa (Packing List)", HasDoc("packingList") ? "Đầy đủ" : "Thiếu", "Khớp trọng lượng tịnh & quy cách kiện"],
+                ["3", "Vận đơn đường biển / Hàng không (B/L / AWB)", HasDoc("billOfLading") ? "Đầy đủ" : "Thiếu", "Xác nhận vận chuyển thẳng thành viên FTA"],
+                ["4", "Bảng kê khai BOM & Tính RVC VOM/VNM", HasDoc("bomRvcTable") ? "Đầy đủ" : "Thiếu", $"RVC={co.CalculatedRvcPct:0.00}%, VNM=${co.VnmTotalValue:N2}"],
+                ["5", "Cam kết xuất xứ nhà cung cấp (LTSD)", HasDoc("supplierDeclaration") ? "Đầy đủ" : "Thiếu", "Lưu chứng từ đầu vào 5 năm"],
+                ["6", "Quy trình công nghệ gia công chế biến", HasDoc("processFlowchart") ? "Đầy đủ" : "Thiếu", "Không thuộc công đoạn gia công giản đơn"]
+            ]);
+
+        if (bom.Count > 0)
+        {
+            pdf.AddSectionHeading($"III. ĐỊNH MỨC CẤU THÀNH BOM VOM/VNM ({bom.Count} THÀNH PHẦN)");
+            pdf.AddTable(
+                ["Tên nguyên vật liệu", "HS Code", "Nước XX", "Nhóm FTA", "Đơn giá ($/đv)"],
+                [2.3, 1.0, 0.8, 1.0, 1.0],
+                bom.Select(b => (IReadOnlyList<string>)new[]
+                {
+                    b.ComponentName, b.ComponentHsCode, b.OriginCountryCode,
+                    b.IsOriginating ? "VOM" : "VNM", $"${b.UnitCost:N2}"
+                }).ToList());
+        }
+
+        if (customs.Count > 0)
+        {
+            pdf.AddSectionHeading("IV. TỜ KHAI HẢI QUAN VNACCS LIÊN KẾT");
+            pdf.AddTable(
+                ["Số tờ khai", "Cửa khẩu / Cảng", "Luồng", "Tiết kiệm ($)", "Nợ C/O"],
+                [1.3, 2.0, 0.8, 1.0, 1.1],
+                customs.Select(d => (IReadOnlyList<string>)new[]
+                {
+                    d.DeclNo, d.PortName, d.ChannelColor, $"${d.DutySavedUsd:N2}", d.CoDebtStatus
+                }).ToList());
+        }
+
+        pdf.AddSignatureRow("CÁN BỘ LẬP HỒ SƠ C/O", co.VerifiedBy ?? orgName, "KIỂM SOÁT TUÂN THỦ 4-MẮT", co.ApprovedBy ?? "Phòng QLXNK");
+        return pdf.Finish();
+    }
+
+    public async Task<string?> ExportCoEcosysXmlAsync(int coId)
+    {
+        var co = await db.CoCertificates.FirstOrDefaultAsync(c => c.Id == coId);
+        if (co == null) return null;
+        var org = await db.Orgs.FirstOrDefaultAsync(o => o.Id == tenant.OrgId);
+        var bom = co.ProductId.HasValue
+            ? await db.BomItems.Where(b => b.ProductId == co.ProductId.Value).ToListAsync()
+            : new List<ProductBomItem>();
+
+        static string X(string? v) => WebUtility.HtmlEncode(v ?? "");
+        var sb = new StringBuilder();
+        sb.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+        sb.AppendLine("<CoEcosysDossier schemaVersion=\"2026.1\" standard=\"TT05-2018-BCT\">");
+        sb.AppendLine($"  <CoNumber>{X(co.CoNumber)}</CoNumber>");
+        sb.AppendLine($"  <FormType>{X(co.FormType)}</FormType>");
+        sb.AppendLine($"  <FtaCode>{X(co.FtaCode)}</FtaCode>");
+        sb.AppendLine($"  <Status>{X(Ui.CoStatus(co.Status).text)}</Status>");
+        sb.AppendLine($"  <VerificationHash>{X(co.VerificationHash)}</VerificationHash>");
+        sb.AppendLine("  <Exporter>");
+        sb.AppendLine($"    <Name>{X(org?.Name ?? "MiniOrigin GS1")}</Name>");
+        sb.AppendLine($"    <TaxCode>{X(org?.TaxCode)}</TaxCode>");
+        sb.AppendLine($"    <ExporterRegNo>{X(org?.ExporterRegNo)}</ExporterRegNo>");
+        sb.AppendLine("  </Exporter>");
+        sb.AppendLine("  <Consignment>");
+        sb.AppendLine($"    <LotCode>{X(co.LotCode)}</LotCode>");
+        sb.AppendLine($"    <ProductName>{X(co.ProductName)}</ProductName>");
+        sb.AppendLine($"    <HsCode>{X(co.HsCode)}</HsCode>");
+        sb.AppendLine($"    <DestinationCountry>{X(co.DestinationCountry)}</DestinationCountry>");
+        sb.AppendLine($"    <CriterionUsed>{X(co.CriterionUsed)}</CriterionUsed>");
+        sb.AppendLine($"    <FobTotalUsd>{co.FobTotalValue:0.00}</FobTotalUsd>");
+        sb.AppendLine($"    <VomTotalUsd>{co.VomTotalValue:0.00}</VomTotalUsd>");
+        sb.AppendLine($"    <VnmTotalUsd>{co.VnmTotalValue:0.00}</VnmTotalUsd>");
+        sb.AppendLine($"    <RvcBuildDownPct>{co.CalculatedRvcPct:0.00}</RvcBuildDownPct>");
+        sb.AppendLine($"    <RvcBuildUpPct>{co.RvcBuildUpPct:0.00}</RvcBuildUpPct>");
+        sb.AppendLine($"    <CumulationApplied>{(co.CumulationApplied ? "true" : "false")}</CumulationApplied>");
+        sb.AppendLine($"    <DutySavedUsd>{co.DutySavedAmount:0.00}</DutySavedUsd>");
+        sb.AppendLine("  </Consignment>");
+        sb.AppendLine("  <BomBreakdown>");
+        foreach (var b in bom)
+        {
+            sb.AppendLine($"    <Component origin=\"{X(b.OriginCountryCode)}\" group=\"{(b.IsOriginating ? "VOM" : "VNM")}\" hsCode=\"{X(b.ComponentHsCode)}\" qty=\"{b.QtyPerUnit:0.####}\" unitCostUsd=\"{b.UnitCost:0.00}\">{X(b.ComponentName)}</Component>");
+        }
+        sb.AppendLine("  </BomBreakdown>");
+        sb.AppendLine("</CoEcosysDossier>");
+        return sb.ToString();
+    }
+
     public async Task<byte[]> ExportOriginBiExcelAsync()
     {
         var cos = await db.CoCertificates.OrderByDescending(c => c.Id).ToListAsync();
@@ -350,11 +480,39 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
         return ms.ToArray();
     }
 
+    public async Task<byte[]> ExportCustomsExcelAsync()
+    {
+        var decls = await db.CustomsDeclarations.OrderByDescending(d => d.RegisteredAt).ToListAsync();
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("ThongQuan_HaiQuan");
+        WriteHeader(ws, ["Số tờ khai", "Cảng / Cửa khẩu", "Luồng", "HS Code", "Số C/O", "FOB ($)", "Thuế MFN ($)", "Thuế FTA ($)", "Tiết kiệm ($)", "Tình trạng nợ C/O"],
+            [16, 26, 10, 14, 18, 13, 13, 13, 14, 16]);
+        for (int i = 0; i < decls.Count; i++)
+        {
+            var d = decls[i]; int r = i + 2;
+            ws.Cell(r, 1).Value = d.DeclNo;
+            ws.Cell(r, 2).Value = d.PortName;
+            ws.Cell(r, 3).Value = d.ChannelColor;
+            ws.Cell(r, 4).Value = d.HsCode;
+            ws.Cell(r, 5).Value = d.CoNumber ?? "—";
+            ws.Cell(r, 6).Value = d.FobValueUsd;
+            ws.Cell(r, 7).Value = d.MfnDutyUsd;
+            ws.Cell(r, 8).Value = d.FtaDutyUsd;
+            ws.Cell(r, 9).Value = d.DutySavedUsd;
+            ws.Cell(r, 10).Value = d.CoDebtStatus;
+            StyleDataRow(ws, r, 10, i % 2 == 1);
+        }
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
     public async Task<byte[]> ExportOriginBiPdfAsync()
     {
         var orgName = await ResolveOrgNameAsync();
         var cos = await db.CoCertificates.OrderByDescending(c => c.Id).ToListAsync();
         var issued = cos.Where(c => c.Status == CoCertStatus.Issued).ToList();
+        var decls = await db.CustomsDeclarations.OrderByDescending(d => d.RegisteredAt).ToListAsync();
         using var pdf = new LowMemPdfWriter(
             "MINIORIGIN BI · BÁO CÁO TUÂN THỦ XUẤT XỨ & TỐI ƯU THUẾ FTA",
             "BÁO CÁO QUẢN TRỊ C/O, ĐỘ NHẠY RVC & EPCIS COMPLIANCE",
@@ -384,6 +542,19 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
                 $"{c.CalculatedRvcPct:0.0}%", $"{c.CalculatedRvcPct - c.RvcThresholdPct:+0.0;-0.0;0.0}%",
                 $"${c.DutySavedAmount:N0}", Ui.CoStatus(c.Status).text
             }).ToList());
+
+        if (decls.Count > 0)
+        {
+            pdf.AddSectionHeading("TỔNG HỢP THÔNG QUAN HẢI QUAN VNACCS & THEO DÕI NỢ C/O 30 NGÀY");
+            pdf.AddTable(
+                ["Số tờ khai", "Cửa khẩu", "Luồng", "HS Code", "Số C/O", "FOB ($)", "Tiết kiệm ($)", "Nợ C/O"],
+                [1.3, 2.0, 0.8, 1.0, 1.3, 1.0, 1.0, 1.1],
+                decls.Select(d => (IReadOnlyList<string>)new[]
+                {
+                    d.DeclNo, d.PortName, d.ChannelColor, d.HsCode, d.CoNumber ?? "—",
+                    $"${d.FobValueUsd:N0}", $"${d.DutySavedUsd:N0}", d.CoDebtStatus
+                }).ToList());
+        }
 
         return pdf.Finish();
     }

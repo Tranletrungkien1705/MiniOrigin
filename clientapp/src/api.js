@@ -102,7 +102,7 @@ export const api = {
   updateHsCode: (id, b) => req(`/hs-codes/${id}`, { method: 'PUT', body: b }),
   deleteHsCode: (id) => req(`/hs-codes/${id}`, { method: 'DELETE' }),
 
-  // C/O Form E / Form D Certificates
+  // C/O Form E / Form D Certificates & Multi-FTA RVC Engine + Dossier
   cos: (p) => req(`/co-certificates${qs(p)}`),
   co: (id) => req(`/co-certificates/${id}`),
   createCo: (b) => req('/co-certificates', { method: 'POST', body: b }),
@@ -113,6 +113,17 @@ export const api = {
   approveCo: (id, b) => req(`/co-certificates/${id}/approve`, { method: 'POST', body: b || {} }),
   issueCo: (id, b) => req(`/co-certificates/${id}/issue`, { method: 'POST', body: b || {} }),
   rejectCo: (id, b) => req(`/co-certificates/${id}/reject`, { method: 'POST', body: b || {} }),
+  updateCoDossier: (id, b) => req(`/co-certificates/${id}/dossier`, { method: 'POST', body: b }),
+  evaluateRvc: (b) => req('/origin/evaluate-rvc', { method: 'POST', body: b }),
+  simulateCumulation: (b) => req('/origin/simulate-cumulation', { method: 'POST', body: b }),
+  lookupHsTariff: (p) => req(`/hs-codes/lookup${qs(p)}`),
+
+  // Customs Declarations (VNACCS)
+  customs: (p) => req(`/customs${qs(p)}`),
+  createCustoms: (b) => req('/customs', { method: 'POST', body: b }),
+  updateCustoms: (id, b) => req(`/customs/${id}`, { method: 'PUT', body: b }),
+  clearCustomsCoDebt: (id, b) => req(`/customs/${id}/clear`, { method: 'POST', body: b }),
+  deleteCustoms: (id) => req(`/customs/${id}`, { method: 'DELETE' }),
 
   // Orgs
   orgs: (p) => req(`/orgs${qs(p)}`),
@@ -131,6 +142,12 @@ export const api = {
   exportOriginPdf: () => downloadFile(`${base}/export/origin.pdf`, {}, 'MiniOrigin-Traceability.pdf'),
   exportLotCertificatePdf: (id) => downloadFile(`${base}/export/lots/${id}/certificate.pdf`, {}, `MiniOrigin-Certificate-${id}.pdf`),
   exportCoCertificatePdf: (id) => downloadFile(`${base}/export/co/${id}/certificate.pdf`, {}, `MiniOrigin-CO-${id}.pdf`),
+  exportCoDossierPdf: (id) => downloadFile(`${base}/export/co/${id}/dossier.pdf`, {}, `MiniOrigin-CO-Dossier-${id}.pdf`),
+  getCoEcosysXml: async (id) => {
+    const res = await fetch(`${base}/export/co/${id}/ecosys.xml`, { credentials: 'same-origin' })
+    if (!res.ok) throw new Error(`Lỗi xuất XML ECOSYS (${res.status})`)
+    return res.text()
+  },
   exportBiExcel: () => downloadFile(`${base}/export/bi.xlsx`, {}, 'MiniOrigin-BI.xlsx'),
   exportBiPdf: () => downloadFile(`${base}/export/bi.pdf`, {}, 'MiniOrigin-BI.pdf'),
   exportTableExcel: (payload) => downloadFile(`${base}/export/table.xlsx`, { method: 'POST', body: payload }, payload?.fileName || 'miniorigin-table.xlsx'),
