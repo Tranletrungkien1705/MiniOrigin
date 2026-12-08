@@ -1,0 +1,829 @@
+import React, { useEffect, useState } from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { api, fmtDateTime, fmtUsd, GLNTYPES } from '../api'
+import { Icon, Badge, Flash, Field, Modal, Drawer, QrImg, Pager } from '../components/Ui'
+
+/* ── Products & BOM Master ────────────────────────────────────────────────── */
+export function Products() {
+  const nav = useNavigate()
+  const [data, setData] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
+  const [q, setQ] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(15)
+  const [selected, setSelected] = useState(null)
+  const [editing, setEditing] = useState(null)
+  const [showCreate, setShowCreate] = useState(false)
+  const [msg, setMsg] = useState(null)
+
+  const load = async (p = page, ps = pageSize) => {
+    const r = await api.products({ q, page: p, pageSize: ps })
+    setData(r.data)
+  }
+  useEffect(() => { load(page, pageSize) }, [page, pageSize])
+
+  const rows = data.items || []
+
+  const del = async (e, id, name) => {
+    e.stopPropagation()
+    if (!confirm(`Xóa sản phẩm ${name}?`)) return
+    try {
+      const r = await api.deleteProduct(id)
+      setMsg({ ok: true, text: r.data.msg })
+      load()
+    } catch (err) { setMsg({ ok: false, text: err.message }) }
+  }
+
+  return (
+    <>
+      <Flash msg={msg} />
+      <div className="card">
+        <div className="card-header">
+          <div>
+            <h1 className="card-title">Danh mục Sản phẩm & Định mức NVL (BOM RVC)</h1>
+            <div className="muted">Quản lý GTIN-14, HS Code, Quy tắc xuất xứ (PSR) và tỷ trọng NVL đầu vào VOM/VNM</div>
+          </div>
+          <div className="row">
+            <button type="button" className="btn ghost sm" onClick={() => api.exportTableExcel({
+              title: 'Danh muc San pham GS1',
+              fileName: 'MiniOrigin-Products.xlsx',
+              headers: ['Mã SP', 'GTIN-14', 'Tên sản phẩm', 'HS Code', 'Nhóm', 'ĐVT', 'FOB ($)', 'Quy tắc xuất xứ'],
+              rows: rows.map(p => [p.code, p.gtin14 || '', p.name, p.hsCode || '', p.category, p.unit || '', p.fobUnitPrice, p.defaultOriginRule])
+            }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="file" size={14} /> Xuất Excel (.xlsx)</button>
+            <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
+              title: 'DANH MỤC SẢN PHẨM TRUY XUẤT GS1',
+              fileName: 'MiniOrigin-Products.pdf',
+              headers: ['Mã SP', 'Tên sản phẩm', 'HS Code', 'ĐVT', 'FOB ($)', 'Quy tắc'],
+              rows: rows.map(p => [p.code, p.name, p.hsCode || '—', p.unit || '—', fmtUsd(p.fobUnitPrice), p.defaultOriginRule])
+            }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="printer" size={14} /> In / Tải PDF</button>
+            <button type="button" className="btn sm" onClick={() => setShowCreate(true)}><Icon name="plus" size={14} /> Thêm sản phẩm</button>
+          </div>
+        </div>
+
+        <div className="filter-bar">
+          <div className="f-item" style={{ maxWidth: 320 }}>
+            <label>Tìm theo mã SP, tên sản phẩm, HS Code</label>
+            <input placeholder="VD: SP-DEN-01, 9405..." value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && (setPage(1), load(1, pageSize))} />
+          </div>
+          <button type="button" className="btn ghost sm" onClick={() => { setPage(1); load(1, pageSize) }}><Icon name="search" size={14} /> Tìm kiếm</button>
+        </div>
+
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Mã SP / GTIN-14</th><th>Tên sản phẩm</th><th>Nhóm hàng</th><th>HS Code</th><th className="right">FOB ($)</th><th>Quy tắc PSR</th><th>ĐVT</th><th className="right">Thao tác</th></tr></thead>
+            <tbody>
+              {rows.map(p => (
+                <tr key={p.id} className="clickable" onClick={() => setSelected(p)}>
+                  <td>
+                    <div className="mono" style={{ fontWeight: 700 }}>{p.code}</div>
+                    {p.gtin14 && <div className="mono muted" style={{ fontSize: 10.5 }}>{p.gtin14}</div>}
+                  </td>
+                  <td><strong>{p.name}</strong></td>
+                  <td><span className="pill">{p.category}</span></td>
+                  <td className="mono">{p.hsCode || '—'}</td>
+                  <td className="right tnum">{fmtUsd(p.fobUnitPrice)}</td>
+                  <td><Badge text={p.defaultOriginRule || 'RVC(40%)'} css="primary" /></td>
+                  <td className="muted">{p.unit || '—'}</td>
+                  <td className="right" onClick={e => e.stopPropagation()}>
+                    <div className="row" style={{ justifyContent: 'flex-end', gap: 5 }}>
+                      <button type="button" className="btn gray xs" title="Sửa" onClick={() => setEditing(p)}><Icon name="edit" size={12} /></button>
+                      <button type="button" className="btn gray xs" title="Xóa" onClick={e => del(e, p.id, p.name)}><Icon name="trash" size={12} /></button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {rows.length === 0 && <tr><td colSpan={8} className="muted" style={{ padding: 20 }}>Chưa có sản phẩm.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        <Pager page={data.page} pageSize={pageSize} totalCount={data.totalCount} totalPages={data.totalPages}
+          onPage={setPage} onPageSize={(ps) => { setPageSize(ps); setPage(1) }} />
+      </div>
+
+      {selected && <ProductBomDrawer product={selected} onClose={() => setSelected(null)} onCreateLot={() => { setSelected(null); nav('/lots?new=1') }} />}
+      {(showCreate || editing) && (
+        <ProductModal initial={editing} onClose={() => { setShowCreate(false); setEditing(null) }}
+          onSaved={(text) => { setShowCreate(false); setEditing(null); setMsg({ ok: true, text }); load() }} />
+      )}
+    </>
+  )
+}
+
+function ProductBomDrawer({ product, onClose, onCreateLot }) {
+  const [bom, setBom] = useState([])
+  const [f, setF] = useState({ componentName: '', componentHsCode: '', originCountryCode: 'VN', isOriginating: true, qtyPerUnit: 1, unitCost: 1 })
+  const [msg, setMsg] = useState(null)
+
+  const loadBom = () => api.productBom(product.id).then(r => setBom(r.data))
+  useEffect(() => { loadBom() }, [product.id])
+
+  const add = async () => {
+    try {
+      if (!f.componentName.trim()) return
+      await api.addBomItem(product.id, { ...f, qtyPerUnit: Number(f.qtyPerUnit), unitCost: Number(f.unitCost) })
+      setF({ componentName: '', componentHsCode: '', originCountryCode: 'VN', isOriginating: true, qtyPerUnit: 1, unitCost: 1 })
+      setMsg({ ok: true, text: 'Đã thêm cấu thành BOM.' })
+      loadBom()
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+  const remove = async (id) => {
+    try { await api.deleteBomItem(id); loadBom() } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  const vnm = bom.filter(x => !x.isOriginating).reduce((s, x) => s + x.qtyPerUnit * x.unitCost, 0)
+  const vom = bom.filter(x => x.isOriginating).reduce((s, x) => s + x.qtyPerUnit * x.unitCost, 0)
+  const rvcPct = product.fobUnitPrice > 0 ? (((product.fobUnitPrice - vnm) / product.fobUnitPrice) * 100).toFixed(1) : '—'
+
+  return (
+    <Drawer title={product.name} subtitle={`Mã SP: ${product.code} · HS ${product.hsCode || 'N/A'}`}
+      footer={<button type="button" className="btn sm" onClick={onCreateLot}>Tạo lô sản xuất từ sản phẩm</button>} onClose={onClose}>
+      <Flash msg={msg} />
+      <div className="dl">
+        <div className="dl-item"><span className="k">GTIN-14</span><span className="v mono">{product.gtin14 || '—'}</span></div>
+        <div className="dl-item"><span className="k">FOB đơn vị</span><span className="v tnum">{fmtUsd(product.fobUnitPrice)}</span></div>
+        <div className="dl-item"><span className="k">BOM VOM / VNM</span><span className="v tnum">{fmtUsd(vom)} / {fmtUsd(vnm)}</span></div>
+        <div className="dl-item"><span className="k">RVC Ước tính BOM</span><span className="v tnum" style={{ color: Number(rvcPct) >= 40 ? 'var(--ok)' : 'var(--warn)' }}>{rvcPct}%</span></div>
+      </div>
+
+      <div className="section-h">Định mức nguyên phụ liệu cấu thành (BOM)</div>
+      <div className="table-wrap" style={{ marginBottom: 14 }}>
+        <table>
+          <thead><tr><th>Nguyên vật liệu / Cụm chi tiết</th><th>HS</th><th>Xuất xứ</th><th className="right">SL</th><th className="right">Đơn giá ($)</th><th></th></tr></thead>
+          <tbody>
+            {bom.map(b => (
+              <tr key={b.id}>
+                <td><strong>{b.componentName}</strong></td>
+                <td className="mono">{b.componentHsCode || '—'}</td>
+                <td><Badge text={`${b.originCountryCode} · ${b.isOriginating ? 'VOM' : 'VNM'}`} css={b.isOriginating ? 'success' : 'warning'} /></td>
+                <td className="right tnum">{b.qtyPerUnit}</td>
+                <td className="right tnum">{fmtUsd(b.unitCost)}</td>
+                <td className="right"><button type="button" className="btn gray xs" onClick={() => remove(b.id)}><Icon name="trash" size={11} /></button></td>
+              </tr>
+            ))}
+            {bom.length === 0 && <tr><td colSpan={6} className="muted">Chưa khai báo BOM cho sản phẩm này.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="card" style={{ background: 'var(--surface-subtle)', marginBottom: 0 }}>
+        <div className="section-h" style={{ marginTop: 0 }}>Thêm thành phần BOM</div>
+        <div className="form-grid">
+          <Field label="Tên nguyên liệu *"><input value={f.componentName} onChange={e => setF({ ...f, componentName: e.target.value })} placeholder="VD: Chip LED, Hợp kim VN" /></Field>
+          <Field label="HS thành phần"><input value={f.componentHsCode} onChange={e => setF({ ...f, componentHsCode: e.target.value })} placeholder="VD: 8541.41" /></Field>
+          <Field label="Nước xuất xứ"><input value={f.originCountryCode} onChange={e => setF({ ...f, originCountryCode: e.target.value })} /></Field>
+          <Field label="Nhóm xuất xứ FTA">
+            <select value={f.isOriginating ? '1' : '0'} onChange={e => setF({ ...f, isOriginating: e.target.value === '1' })}>
+              <option value="1">VOM (Có xuất xứ nội khối/VN)</option>
+              <option value="0">VNM (Ngoài FTA / Nhập khẩu)</option>
+            </select>
+          </Field>
+          <Field label="Định mức SL"><input type="number" step="0.01" value={f.qtyPerUnit} onChange={e => setF({ ...f, qtyPerUnit: e.target.value })} /></Field>
+          <Field label="Chi phí/đơn vị (USD)"><input type="number" step="0.01" value={f.unitCost} onChange={e => setF({ ...f, unitCost: e.target.value })} /></Field>
+        </div>
+        <div style={{ marginTop: 10 }}><button type="button" className="btn sm" onClick={add}><Icon name="plus" size={14} /> Thêm vào BOM</button></div>
+      </div>
+    </Drawer>
+  )
+}
+
+function ProductModal({ initial, onClose, onSaved }) {
+  const [f, setF] = useState({
+    code: initial?.code || '', gtin14: initial?.gtin14 || '', name: initial?.name || '',
+    hsCode: initial?.hsCode || '', category: initial?.category || 'Điện tử', unit: initial?.unit || 'cái',
+    fobUnitPrice: initial?.fobUnitPrice ?? 0, defaultOriginRule: initial?.defaultOriginRule || 'RVC(40%)',
+    netWeightKg: initial?.netWeightKg ?? 1, standardYieldPct: initial?.standardYieldPct ?? 98, isActive: initial?.isActive ?? true
+  })
+  const [err, setErr] = useState('')
+  const save = async () => {
+    try {
+      if (!f.name.trim()) { setErr('Cần tên sản phẩm.'); return }
+      const payload = { ...f, fobUnitPrice: Number(f.fobUnitPrice), netWeightKg: Number(f.netWeightKg), standardYieldPct: Number(f.standardYieldPct) }
+      const r = initial ? await api.updateProduct(initial.id, payload) : await api.createProduct(payload)
+      onSaved(r.data.msg || 'Đã lưu sản phẩm.')
+    } catch (e) { setErr(e.message) }
+  }
+  return (
+    <Modal title={initial ? `Sửa sản phẩm ${initial.code}` : 'Thêm sản phẩm mới'} onClose={onClose} footer={
+      <><button type="button" className="btn gray sm" onClick={onClose}>Hủy</button><button type="button" className="btn sm" onClick={save}>Lưu sản phẩm</button></>
+    }>
+      {err && <Flash msg={{ ok: false, text: err }} />}
+      <div className="form-grid">
+        <Field label="Mã SP"><input disabled={!!initial} value={f.code} onChange={e => setF({ ...f, code: e.target.value })} placeholder="VD: SP-DEN-09" /></Field>
+        <Field label="GTIN-14"><input value={f.gtin14} onChange={e => setF({ ...f, gtin14: e.target.value })} placeholder="14 chữ số GS1" /></Field>
+        <Field label="Tên sản phẩm *"><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
+        <Field label="HS Code"><input value={f.hsCode} onChange={e => setF({ ...f, hsCode: e.target.value })} placeholder="VD: 9405.21.90" /></Field>
+        <Field label="Nhóm hàng"><input value={f.category} onChange={e => setF({ ...f, category: e.target.value })} /></Field>
+        <Field label="Đơn vị tính"><input value={f.unit} onChange={e => setF({ ...f, unit: e.target.value })} /></Field>
+        <Field label="Đơn giá FOB (USD)"><input type="number" step="0.01" value={f.fobUnitPrice} onChange={e => setF({ ...f, fobUnitPrice: e.target.value })} /></Field>
+        <Field label="Quy tắc xuất xứ PSR"><input value={f.defaultOriginRule} onChange={e => setF({ ...f, defaultOriginRule: e.target.value })} /></Field>
+      </div>
+    </Modal>
+  )
+}
+
+/* ── GLN Locations Master ─────────────────────────────────────────────────── */
+export function Glns() {
+  const [data, setData] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
+  const [q, setQ] = useState('')
+  const [type, setType] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(15)
+  const [f, setF] = useState({ name: '', code: '', type: 0, countryCode: 'VN', provinceCity: '', address: '', certStandard: '' })
+  const [editing, setEditing] = useState(null)
+  const [selected, setSelected] = useState(null)
+  const [msg, setMsg] = useState(null)
+
+  const load = async (p = page, ps = pageSize) => {
+    const r = await api.glns({ q, type, page: p, pageSize: ps })
+    setData(r.data)
+  }
+  useEffect(() => { load(page, pageSize) }, [page, pageSize, type])
+
+  const rows = data.items || []
+
+  const add = async () => {
+    try {
+      if (!f.name.trim()) return
+      await api.createGln({ ...f, type: Number(f.type) })
+      setF({ name: '', code: '', type: 0, countryCode: 'VN', provinceCity: '', address: '', certStandard: '' })
+      setMsg({ ok: true, text: 'Đã thêm địa điểm GLN.' })
+      load()
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  const remove = async (e, id, name) => {
+    e.stopPropagation()
+    if (!confirm(`Xóa địa điểm ${name}?`)) return
+    try {
+      const r = await api.deleteGln(id)
+      setMsg({ ok: true, text: r.data.msg })
+      load()
+    } catch (err) { setMsg({ ok: false, text: err.message }) }
+  }
+
+  return (
+    <>
+      <Flash msg={msg} />
+      <div className="card">
+        <div className="card-header"><h1 className="card-title">Đăng ký địa điểm chuẩn GS1 (GLN-13 Check Digit)</h1></div>
+        <div className="form-grid" style={{ alignItems: 'flex-end' }}>
+          <Field label="Tên địa điểm *"><input placeholder="VD: Kho lạnh Bình Dương" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
+          <Field label="Mã GLN-13 (để trống = tự tính Check Digit)"><input placeholder="13 chữ số GS1" value={f.code} onChange={e => setF({ ...f, code: e.target.value })} /></Field>
+          <Field label="Loại"><select value={f.type} onChange={e => setF({ ...f, type: e.target.value })}>{GLNTYPES.map((t, i) => <option key={i} value={i}>{t}</option>)}</select></Field>
+          <Field label="Tỉnh/TP · Quốc gia"><input placeholder="TP.HCM, VN" value={f.provinceCity} onChange={e => setF({ ...f, provinceCity: e.target.value })} /></Field>
+          <Field label="Địa chỉ"><input placeholder="KCN VSIP, Bình Dương" value={f.address} onChange={e => setF({ ...f, address: e.target.value })} /></Field>
+          <div><button type="button" className="btn sm" onClick={add}><Icon name="plus" size={14} /> Thêm GLN</button></div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <h2 className="card-title">Danh sách địa điểm GLN</h2>
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn ghost sm" onClick={() => api.exportTableExcel({
+              title: 'Danh sach Dia diem GLN',
+              fileName: 'MiniOrigin-GLN.xlsx',
+              headers: ['Mã GLN-13', 'Tên địa điểm', 'Phân loại', 'Tỉnh/TP', 'Quốc gia', 'Chuẩn', 'Địa chỉ'],
+              rows: rows.map(g => [g.code, g.name, g.type, g.provinceCity || '', g.countryCode || 'VN', g.certStandard || '', g.address || ''])
+            }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="file" size={14} /> Xuất Excel (.xlsx)</button>
+            <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
+              title: 'DANH SÁCH ĐỊA ĐIỂM CHUẨN GS1 (GLN)',
+              fileName: 'MiniOrigin-GLN.pdf',
+              headers: ['Mã GLN-13', 'Tên địa điểm', 'Phân loại', 'Tỉnh/TP', 'Địa chỉ'],
+              rows: rows.map(g => [g.code, g.name, g.type, g.provinceCity || '—', g.address || '—'])
+            }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="printer" size={14} /> In / Tải PDF</button>
+          </div>
+        </div>
+
+        <div className="filter-bar">
+          <div className="f-item" style={{ maxWidth: 300 }}>
+            <label>Tìm theo mã GLN hoặc tên địa điểm</label>
+            <input value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && (setPage(1), load(1, pageSize))} />
+          </div>
+          <div className="f-item" style={{ maxWidth: 180 }}>
+            <label>Loại địa điểm</label>
+            <select value={type} onChange={e => { setType(e.target.value); setPage(1) }}>
+              <option value="">— Tất cả —</option>
+              {GLNTYPES.map((t, i) => <option key={i} value={i}>{t}</option>)}
+            </select>
+          </div>
+          <button type="button" className="btn ghost sm" onClick={() => { setPage(1); load(1, pageSize) }}><Icon name="search" size={14} /> Lọc</button>
+        </div>
+
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Mã GLN-13</th><th>Tên địa điểm</th><th>Phân loại</th><th>Khu vực</th><th>Chứng nhận</th><th>Địa chỉ</th><th className="right">Thao tác</th></tr></thead>
+            <tbody>
+              {rows.map(g => (
+                <tr key={g.id} className="clickable" onClick={() => setSelected(g)}>
+                  <td>
+                    <span className="mono" style={{ fontWeight: 600 }}>{g.code}</span>
+                    {g.validGs1 && <span className="pill" style={{ marginLeft: 6 }}>GS1 OK</span>}
+                  </td>
+                  <td><strong>{g.name}</strong></td>
+                  <td><Badge text={g.type} css="primary" /></td>
+                  <td className="muted">{g.provinceCity ? `${g.provinceCity} (${g.countryCode})` : g.countryCode}</td>
+                  <td>{g.certStandard ? <span className="pill">{g.certStandard}</span> : '—'}</td>
+                  <td className="muted cell-ellipsis" style={{ maxWidth: 200 }}>{g.address || '—'}</td>
+                  <td className="right" onClick={e => e.stopPropagation()}>
+                    <div className="row" style={{ justifyContent: 'flex-end', gap: 5 }}>
+                      <button type="button" className="btn gray xs" title="Sửa" onClick={() => setEditing(g)}><Icon name="edit" size={12} /></button>
+                      <button type="button" className="btn gray xs" title="Xóa" onClick={e => remove(e, g.id, g.name)}><Icon name="trash" size={12} /></button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <Pager page={data.page} pageSize={pageSize} totalCount={data.totalCount} totalPages={data.totalPages}
+          onPage={setPage} onPageSize={(ps) => { setPageSize(ps); setPage(1) }} />
+      </div>
+
+      {selected && (
+        <Drawer title={selected.name} subtitle="Thông tin địa điểm chuẩn GS1" badge={<Badge text={selected.type} css="primary" />} onClose={() => setSelected(null)}>
+          <div className="dl">
+            <div className="dl-item"><span className="k">Mã GLN-13</span><span className="v mono">{selected.code}</span></div>
+            <div className="dl-item"><span className="k">Phân loại</span><span className="v">{selected.type}</span></div>
+            <div className="dl-item"><span className="k">Khu vực</span><span className="v">{selected.provinceCity || '—'} ({selected.countryCode})</span></div>
+            <div className="dl-item"><span className="k">Tiêu chuẩn</span><span className="v">{selected.certStandard || '—'}</span></div>
+            <div className="dl-item" style={{ gridColumn: '1 / -1' }}><span className="k">Địa chỉ chi tiết</span><span className="v">{selected.address || 'Chưa cập nhật'}</span></div>
+          </div>
+          <button type="button" className="btn ghost sm" onClick={() => navigator.clipboard?.writeText(selected.code)}>Sao chép mã GLN</button>
+        </Drawer>
+      )}
+
+      {editing && (
+        <Modal title={`Sửa GLN ${editing.code}`} onClose={() => setEditing(null)} footer={
+          <><button type="button" className="btn gray sm" onClick={() => setEditing(null)}>Hủy</button>
+            <button type="button" className="btn sm" onClick={async () => {
+              try {
+                await api.updateGln(editing.id, { ...editing, type: Number(editing.typeCode) })
+                setEditing(null); setMsg({ ok: true, text: 'Đã cập nhật địa điểm GLN.' }); load()
+              } catch (e) { setMsg({ ok: false, text: e.message }) }
+            }}>Lưu</button></>
+        }>
+          <div className="form-grid">
+            <Field label="Tên địa điểm *"><input value={editing.name} onChange={e => setEditing({ ...editing, name: e.target.value })} /></Field>
+            <Field label="Mã GLN-13"><input value={editing.code} onChange={e => setEditing({ ...editing, code: e.target.value })} /></Field>
+            <Field label="Loại"><select value={editing.typeCode} onChange={e => setEditing({ ...editing, typeCode: Number(e.target.value) })}>{GLNTYPES.map((t, i) => <option key={i} value={i}>{t}</option>)}</select></Field>
+            <Field label="Tỉnh/TP"><input value={editing.provinceCity || ''} onChange={e => setEditing({ ...editing, provinceCity: e.target.value })} /></Field>
+            <Field label="Chứng nhận"><input value={editing.certStandard || ''} onChange={e => setEditing({ ...editing, certStandard: e.target.value })} /></Field>
+            <Field label="Địa chỉ"><input value={editing.address || ''} onChange={e => setEditing({ ...editing, address: e.target.value })} /></Field>
+          </div>
+        </Modal>
+      )}
+    </>
+  )
+}
+
+/* ── CTE & KDE Master ─────────────────────────────────────────────────────── */
+export function Ctes() {
+  const [data, setData] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
+  const [q, setQ] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(15)
+  const [selected, setSelected] = useState(null)
+  const [nf, setNf] = useState({ name: '', code: '', epcisEventType: 'ObjectEvent' })
+  const [msg, setMsg] = useState(null)
+
+  const load = async (p = page, ps = pageSize) => {
+    const r = await api.ctes({ q, page: p, pageSize: ps })
+    setData(r.data)
+    if (selected) {
+      const updated = (r.data.items || []).find(x => x.id === selected.id)
+      if (updated) setSelected(updated)
+    }
+  }
+  useEffect(() => { load(page, pageSize) }, [page, pageSize])
+
+  const rows = data.items || []
+
+  const add = async () => {
+    try {
+      if (!nf.name.trim()) return
+      await api.createCte({ ...nf, ordinal: (data.totalCount || 0) + 1 })
+      setNf({ name: '', code: '', epcisEventType: 'ObjectEvent' })
+      setMsg({ ok: true, text: 'Đã tạo loại sự kiện CTE mới.' })
+      load()
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  const remove = async (e, c) => {
+    e.stopPropagation()
+    if (!confirm(`Xóa CTE ${c.name}?`)) return
+    try { const r = await api.deleteCte(c.id); setMsg({ ok: true, text: r.data.msg }); load() }
+    catch (err) { setMsg({ ok: false, text: err.message }) }
+  }
+
+  return (
+    <>
+      <Flash msg={msg} />
+      <div className="card">
+        <div className="card-header"><h1 className="card-title">Thêm loại sự kiện trọng yếu (CTE)</h1></div>
+        <div className="row" style={{ alignItems: 'flex-end' }}>
+          <Field label="Mã CTE"><input placeholder="VD: INSPECT" value={nf.code} onChange={e => setNf({ ...nf, code: e.target.value })} /></Field>
+          <Field label="Tên sự kiện *"><input placeholder="VD: Kiểm định chất lượng" value={nf.name} onChange={e => setNf({ ...nf, name: e.target.value })} /></Field>
+          <Field label="Loại EPCIS">
+            <select value={nf.epcisEventType} onChange={e => setNf({ ...nf, epcisEventType: e.target.value })}>
+              <option value="ObjectEvent">ObjectEvent</option>
+              <option value="TransformationEvent">TransformationEvent</option>
+              <option value="AggregationEvent">AggregationEvent</option>
+            </select>
+          </Field>
+          <button type="button" className="btn sm" onClick={add}><Icon name="plus" size={14} /> Thêm CTE</button>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <h2 className="card-title">Danh sách chuẩn CTE & trường dữ liệu KDE</h2>
+          <div className="row">
+            <input style={{ width: 220 }} placeholder="Lọc mã/tên CTE..." value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && (setPage(1), load(1, pageSize))} />
+            <button type="button" className="btn ghost sm" onClick={() => { setPage(1); load(1, pageSize) }}><Icon name="search" size={14} /></button>
+          </div>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Mã CTE</th><th>Tên sự kiện</th><th>EPCIS Type</th><th className="right">Số KDE</th><th>Trường tiêu biểu</th><th className="right">Thao tác</th></tr></thead>
+            <tbody>
+              {rows.map(c => (
+                <tr key={c.id} className="clickable" onClick={() => setSelected(c)}>
+                  <td className="mono" style={{ fontWeight: 600 }}>{c.code}</td>
+                  <td><strong>{c.name}</strong></td>
+                  <td><span className="pill">{c.epcisEventType || 'ObjectEvent'}</span></td>
+                  <td className="right tnum">{c.kdes.length}</td>
+                  <td>{c.kdes.slice(0, 3).map(k => <span key={k.id} className="pill" style={{ marginRight: 4 }}>{k.label}</span>)}</td>
+                  <td className="right" onClick={e => e.stopPropagation()}>
+                    <button type="button" className="btn gray xs" title="Xóa CTE" onClick={e => remove(e, c)}><Icon name="trash" size={12} /></button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <Pager page={data.page} pageSize={pageSize} totalCount={data.totalCount} totalPages={data.totalPages}
+          onPage={setPage} onPageSize={(ps) => { setPageSize(ps); setPage(1) }} />
+      </div>
+
+      {selected && <CteDetailDrawer cte={selected} onClose={() => setSelected(null)} onChanged={() => load(page, pageSize)} />}
+    </>
+  )
+}
+
+function CteDetailDrawer({ cte, onClose, onChanged }) {
+  const [f, setF] = useState({ key: '', label: '', unit: '', required: false })
+  const [msg, setMsg] = useState(null)
+  const save = async () => {
+    try {
+      if (!f.key.trim() || !f.label.trim()) { setMsg({ ok: false, text: 'Cần Key và Nhãn hiển thị.' }); return }
+      await api.addKde(cte.id, { ...f, ordinal: cte.kdes.length + 1 })
+      setF({ key: '', label: '', unit: '', required: false })
+      setMsg({ ok: true, text: 'Đã thêm trường KDE.' })
+      onChanged()
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+  const delKde = async (kdeId) => {
+    try { await api.deleteKde(cte.id, kdeId); onChanged() }
+    catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+  return (
+    <Drawer title={cte.name} subtitle={`Mã chuẩn CTE: ${cte.code} · ${cte.epcisEventType || 'ObjectEvent'}`} badge={<span className="badge primary">{cte.kdes.length} KDE</span>} onClose={onClose}>
+      <Flash msg={msg} />
+      <div className="section-h" style={{ marginTop: 0 }}>Danh sách trường dữ liệu (KDE)</div>
+      <div className="table-wrap" style={{ marginBottom: 18 }}>
+        <table>
+          <thead><tr><th>Nhãn</th><th>Key</th><th>Đơn vị</th><th>Bắt buộc</th><th></th></tr></thead>
+          <tbody>
+            {cte.kdes.map(k => (
+              <tr key={k.id}>
+                <td><strong>{k.label}</strong></td>
+                <td className="mono">{k.key}</td>
+                <td className="muted">{k.unit || '—'}</td>
+                <td>{k.required ? <Badge text="Bắt buộc" css="warning" /> : <span className="muted">Tùy chọn</span>}</td>
+                <td className="right"><button type="button" className="btn gray xs" onClick={() => delKde(k.id)}><Icon name="trash" size={11} /></button></td>
+              </tr>
+            ))}
+            {cte.kdes.length === 0 && <tr><td colSpan={5} className="muted">Chưa có trường dữ liệu KDE.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="card" style={{ background: 'var(--surface-subtle)', marginBottom: 0 }}>
+        <div className="section-h" style={{ marginTop: 0 }}>Thêm trường dữ liệu KDE mới</div>
+        <div className="form-grid">
+          <Field label="Key *"><input placeholder="VD: humidity" value={f.key} onChange={e => setF({ ...f, key: e.target.value })} /></Field>
+          <Field label="Nhãn *"><input placeholder="VD: Độ ẩm" value={f.label} onChange={e => setF({ ...f, label: e.target.value })} /></Field>
+          <Field label="Đơn vị"><input placeholder="VD: %" value={f.unit} onChange={e => setF({ ...f, unit: e.target.value })} /></Field>
+        </div>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
+          <input type="checkbox" checked={f.required} onChange={e => setF({ ...f, required: e.target.checked })} />
+          <span>Bắt buộc nhập khi ghi sự kiện</span>
+        </label>
+        <div style={{ marginTop: 12 }}><button type="button" className="btn sm" onClick={save}><Icon name="plus" size={14} /> Thêm KDE</button></div>
+      </div>
+    </Drawer>
+  )
+}
+
+/* ── FTA Agreements & HS Code PSR Master ──────────────────────────────────── */
+export function FtasHs() {
+  const [tab, setTab] = useState('ftas')
+  const [ftaData, setFtaData] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
+  const [hsData, setHsData] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
+  const [hsQ, setHsQ] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(15)
+  const [newFta, setNewFta] = useState({ code: '', name: '', coFormName: 'Form E', defaultRvcThresholdPct: 40, deMinimisPct: 10, coValidityMonths: 12, memberCountries: 'VN,CN' })
+  const [newHs, setNewHs] = useState({ hsCode: '', descriptionVi: '', mfnTaxRatePct: 15, ftaTaxRatePct: 0, psrRule: 'RVC(40%)', rvcMinPct: 40 })
+  const [msg, setMsg] = useState(null)
+
+  const load = async (p = page, ps = pageSize) => {
+    const [rf, rh] = await Promise.all([api.ftas({ page: p, pageSize: ps }), api.hsCodes({ q: hsQ, page: p, pageSize: ps })])
+    setFtaData(rf.data); setHsData(rh.data)
+  }
+  useEffect(() => { load(page, pageSize) }, [page, pageSize, tab])
+
+  return (
+    <>
+      <Flash msg={msg} />
+      <div className="tabs">
+        <button type="button" className={`tab-btn ${tab === 'ftas' ? 'active' : ''}`} onClick={() => { setTab('ftas'); setPage(1) }}>Hiệp định FTA & Ngưỡng RVC</button>
+        <button type="button" className={`tab-btn ${tab === 'hs' ? 'active' : ''}`} onClick={() => { setTab('hs'); setPage(1) }}>Danh mục HS Code & Quy tắc PSR</button>
+      </div>
+
+      {tab === 'ftas' ? (
+        <>
+          <div className="card">
+            <div className="card-header"><h2 className="card-title">Thêm / Cấu hình Hiệp định FTA</h2></div>
+            <div className="form-grid" style={{ alignItems: 'flex-end' }}>
+              <Field label="Mã FTA *"><input placeholder="VD: CPTPP" value={newFta.code} onChange={e => setNewFta({ ...newFta, code: e.target.value })} /></Field>
+              <Field label="Tên Hiệp định *"><input value={newFta.name} onChange={e => setNewFta({ ...newFta, name: e.target.value })} /></Field>
+              <Field label="Form C/O"><input value={newFta.coFormName} onChange={e => setNewFta({ ...newFta, coFormName: e.target.value })} /></Field>
+              <Field label="RVC (%)"><input type="number" value={newFta.defaultRvcThresholdPct} onChange={e => setNewFta({ ...newFta, defaultRvcThresholdPct: Number(e.target.value) })} /></Field>
+              <Field label="Nước thành viên"><input value={newFta.memberCountries} onChange={e => setNewFta({ ...newFta, memberCountries: e.target.value })} /></Field>
+              <div><button type="button" className="btn sm" onClick={async () => {
+                try { const r = await api.createFta(newFta); setMsg({ ok: true, text: r.data.msg }); load() }
+                catch (e) { setMsg({ ok: false, text: e.message }) }
+              }}><Icon name="plus" size={14} /> Thêm FTA</button></div>
+            </div>
+          </div>
+          <div className="card">
+            <div className="card-header"><h2 className="card-title">Danh sách Hiệp định Thương mại Tự do (FTA)</h2></div>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Mã FTA</th><th>Tên Hiệp định</th><th>Form C/O</th><th className="right">Ngưỡng RVC</th><th className="right">De Minimis</th><th className="right">Hiệu lực</th><th>Thành viên</th><th></th></tr></thead>
+                <tbody>
+                  {(ftaData.items || []).map(f => (
+                    <tr key={f.id}>
+                      <td className="mono" style={{ fontWeight: 700 }}>{f.code}</td>
+                      <td>{f.name}</td>
+                      <td><Badge text={f.coFormName} css="primary" /></td>
+                      <td className="right tnum" style={{ fontWeight: 700 }}>{f.defaultRvcThresholdPct}%</td>
+                      <td className="right tnum">{f.deMinimisPct}%</td>
+                      <td className="right tnum">{f.coValidityMonths} tháng</td>
+                      <td className="muted cell-ellipsis" style={{ maxWidth: 220 }}>{f.memberCountries}</td>
+                      <td className="right"><button type="button" className="btn gray xs" onClick={async () => {
+                        if (!confirm(`Xóa FTA ${f.code}?`)) return
+                        await api.deleteFta(f.id); load()
+                      }}><Icon name="trash" size={12} /></button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pager page={ftaData.page} pageSize={pageSize} totalCount={ftaData.totalCount} totalPages={ftaData.totalPages}
+              onPage={setPage} onPageSize={(ps) => { setPageSize(ps); setPage(1) }} />
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="card">
+            <div className="card-header"><h2 className="card-title">Thêm mã HS Code & Quy tắc xuất xứ PSR</h2></div>
+            <div className="form-grid" style={{ alignItems: 'flex-end' }}>
+              <Field label="HS Code *"><input placeholder="VD: 8421.23.19" value={newHs.hsCode} onChange={e => setNewHs({ ...newHs, hsCode: e.target.value })} /></Field>
+              <Field label="Mô tả hàng hóa *"><input value={newHs.descriptionVi} onChange={e => setNewHs({ ...newHs, descriptionVi: e.target.value })} /></Field>
+              <Field label="Thuế MFN (%)"><input type="number" value={newHs.mfnTaxRatePct} onChange={e => setNewHs({ ...newHs, mfnTaxRatePct: Number(e.target.value) })} /></Field>
+              <Field label="Thuế FTA (%)"><input type="number" value={newHs.ftaTaxRatePct} onChange={e => setNewHs({ ...newHs, ftaTaxRatePct: Number(e.target.value) })} /></Field>
+              <Field label="Quy tắc PSR"><input value={newHs.psrRule} onChange={e => setNewHs({ ...newHs, psrRule: e.target.value })} /></Field>
+              <div><button type="button" className="btn sm" onClick={async () => {
+                try { const r = await api.createHsCode(newHs); setMsg({ ok: true, text: r.data.msg }); load() }
+                catch (e) { setMsg({ ok: false, text: e.message }) }
+              }}><Icon name="plus" size={14} /> Thêm HS Code</button></div>
+            </div>
+          </div>
+          <div className="card">
+            <div className="card-header">
+              <h2 className="card-title">Bảng mã HS Code & Biểu thuế ưu đãi FTA</h2>
+              <div className="row">
+                <input style={{ width: 220 }} placeholder="Tìm HS Code / mô tả..." value={hsQ} onChange={e => setHsQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && load(1, pageSize)} />
+                <button type="button" className="btn ghost sm" onClick={() => load(1, pageSize)}><Icon name="search" size={14} /></button>
+              </div>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>HS Code</th><th>Mô tả hàng hóa</th><th className="right">MFN (%)</th><th className="right">FTA (%)</th><th>Quy tắc PSR</th><th className="right">RVC Min</th><th></th></tr></thead>
+                <tbody>
+                  {(hsData.items || []).map(h => (
+                    <tr key={h.id}>
+                      <td className="mono" style={{ fontWeight: 700 }}>{h.hsCode}</td>
+                      <td>{h.descriptionVi}</td>
+                      <td className="right tnum muted">{h.mfnTaxRatePct}%</td>
+                      <td className="right tnum" style={{ color: 'var(--ok)', fontWeight: 700 }}>{h.ftaTaxRatePct}%</td>
+                      <td><Badge text={h.psrRule} css="primary" /></td>
+                      <td className="right tnum">{h.rvcMinPct}%</td>
+                      <td className="right"><button type="button" className="btn gray xs" onClick={async () => {
+                        if (!confirm(`Xóa HS ${h.hsCode}?`)) return
+                        await api.deleteHsCode(h.id); load()
+                      }}><Icon name="trash" size={12} /></button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pager page={hsData.page} pageSize={pageSize} totalCount={hsData.totalCount} totalPages={hsData.totalPages}
+              onPage={setPage} onPageSize={(ps) => { setPageSize(ps); setPage(1) }} />
+          </div>
+        </>
+      )}
+    </>
+  )
+}
+
+/* ── Multi-Tenant Organizations Master ────────────────────────────────────── */
+export function Orgs({ onSwitched }) {
+  const [data, setData] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
+  const [q, setQ] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(15)
+  const [f, setF] = useState({ code: '', name: '', taxCode: '', exporterRegNo: '', defaultCurrency: 'USD' })
+  const [msg, setMsg] = useState(null)
+
+  const load = async (p = page, ps = pageSize) => {
+    const r = await api.orgs({ q, page: p, pageSize: ps })
+    setData(r.data)
+  }
+  useEffect(() => { load(page, pageSize) }, [page, pageSize])
+
+  const switchTo = async (id) => {
+    try {
+      const r = await api.switchOrg(id)
+      setMsg({ ok: true, text: r.data.msg })
+      await load()
+      onSwitched?.()
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  return (
+    <>
+      <Flash msg={msg} />
+      <div className="card">
+        <div className="card-header"><h1 className="card-title">Thêm Pháp nhân / Tổ chức Xuất khẩu (Multi-Tenant Org)</h1></div>
+        <div className="form-grid" style={{ alignItems: 'flex-end' }}>
+          <Field label="Mã Org"><input placeholder="VD: ORG-XNK-HN" value={f.code} onChange={e => setF({ ...f, code: e.target.value })} /></Field>
+          <Field label="Tên doanh nghiệp *"><input placeholder="VD: Công ty TNHH Nông sản Sạch" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
+          <Field label="Mã số thuế"><input value={f.taxCode} onChange={e => setF({ ...f, taxCode: e.target.value })} /></Field>
+          <Field label="Mã Exporter ECOSYS"><input value={f.exporterRegNo} onChange={e => setF({ ...f, exporterRegNo: e.target.value })} /></Field>
+          <div><button type="button" className="btn sm" onClick={async () => {
+            try {
+              const r = await api.createOrg(f)
+              setF({ code: '', name: '', taxCode: '', exporterRegNo: '', defaultCurrency: 'USD' })
+              setMsg({ ok: true, text: r.data.msg }); load(); onSwitched?.()
+            } catch (e) { setMsg({ ok: false, text: e.message }) }
+          }}><Icon name="plus" size={14} /> Tạo tổ chức</button></div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <h2 className="card-title">Danh sách Tổ chức & Chuyển đổi Tenant</h2>
+          <div className="row">
+            <input style={{ width: 220 }} placeholder="Tìm tên/mã tổ chức..." value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && load(1, pageSize)} />
+            <button type="button" className="btn ghost sm" onClick={() => load(1, pageSize)}><Icon name="search" size={14} /></button>
+          </div>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Mã Org</th><th>Tên doanh nghiệp</th><th>MST / ECOSYS</th><th>API Key (Masked)</th><th>Trạng thái</th><th className="right">Thao tác</th></tr></thead>
+            <tbody>
+              {(data.items || []).map(o => (
+                <tr key={o.id}>
+                  <td className="mono" style={{ fontWeight: 700 }}>{o.code || 'DEFAULT'}</td>
+                  <td><strong>{o.name}</strong> {o.current && <Badge text="Đang hoạt động" css="success" />}</td>
+                  <td className="mono muted">{o.taxCode || '—'} · {o.exporterRegNo || '—'}</td>
+                  <td className="mono muted">{o.apiKeyMasked}</td>
+                  <td><Badge text={o.isActive ? 'Hoạt động' : 'Tạm khóa'} css={o.isActive ? 'primary' : 'secondary'} /></td>
+                  <td className="right">
+                    <div className="row" style={{ justifyContent: 'flex-end', gap: 5 }}>
+                      {!o.current && <button type="button" className="btn sm" onClick={() => switchTo(o.id)}>Chuyển sang Org này</button>}
+                      <button type="button" className="btn ghost xs" onClick={async () => {
+                        const r = await api.rotateOrgKey(o.id)
+                        setMsg({ ok: true, text: `API Key mới: ${r.data.apiKeyMasked}` }); load()
+                      }}>Xoay Key</button>
+                      <button type="button" className="btn gray xs" onClick={async () => {
+                        if (!confirm(`Xóa tổ chức ${o.name}?`)) return
+                        try { const r = await api.deleteOrg(o.id); setMsg({ ok: true, text: r.data.msg }); load(); onSwitched?.() }
+                        catch (e) { setMsg({ ok: false, text: e.message }) }
+                      }}><Icon name="trash" size={12} /></button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <Pager page={data.page} pageSize={pageSize} totalCount={data.totalCount} totalPages={data.totalPages}
+          onPage={setPage} onPageSize={(ps) => { setPageSize(ps); setPage(1) }} />
+      </div>
+    </>
+  )
+}
+
+/* ── Public Trace & Genealogy ─────────────────────────────────────────────── */
+function TraceNode({ t, level = 0 }) {
+  return (
+    <div style={{ marginLeft: level * 20, borderLeft: level ? '2px solid var(--brand-border)' : 'none', paddingLeft: level ? 14 : 0 }}>
+      <div className="card" style={{ marginBottom: 12 }}>
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+          <div className="row" style={{ gap: 8 }}>
+            <strong style={{ fontSize: 15 }}>{t.product}</strong>
+            <span className="badge primary mono">{t.code}</span>
+            {t.hsCode && <span className="pill mono">HS {t.hsCode}</span>}
+            <span className="pill">{t.status}</span>
+            {t.recalled && <Badge text="THU HỒI" css="danger" />}
+          </div>
+          {t.origin && <span className="muted">Xuất xứ: {t.origin}</span>}
+        </div>
+        <div className="timeline">
+          {t.events.map((e, i) => (
+            <div key={i} className="tl-item">
+              <div className="tl-dot" />
+              <div>
+                <strong>{e.cte}</strong> {e.bizStep && <span className="badge info">{e.bizStep}</span>} {e.gln ? <span className="muted">@ {e.gln}</span> : ''} <span className="muted tnum" style={{ fontSize: 11.5 }}>{fmtDateTime(e.when)}</span>
+              </div>
+              {e.hash && <div className="mono muted" style={{ fontSize: 10.5 }}>SHA-256: {e.hash.slice(0, 18)}…</div>}
+              {e.kdes.length > 0 && (
+                <div className="row" style={{ gap: 5, marginTop: 4 }}>
+                  {e.kdes.map((k, j) => <span key={j} className="pill">{k.label}: {k.value}{k.unit || ''}</span>)}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+      {t.parents.map((p, i) => <TraceNode key={i} t={p} level={level + 1} />)}
+    </div>
+  )
+}
+
+export function Trace() {
+  const { code: routeCode } = useParams()
+  const [searchParams] = useSearchParams()
+  const initial = routeCode || searchParams.get('code') || 'GAO-ST25-2026-A'
+  const [code, setCode] = useState(initial)
+  const [res, setRes] = useState(null)
+  const [err, setErr] = useState(null)
+
+  const doTrace = async (targetCode) => {
+    const c = (targetCode ?? code).trim()
+    if (!c) return
+    try { const r = await api.trace(c); setRes(r.data); setErr(null) }
+    catch (e) { setErr(e.message); setRes(null) }
+  }
+
+  useEffect(() => {
+    const c = routeCode || searchParams.get('code') || 'GAO-ST25-2026-A'
+    setCode(c)
+    doTrace(c)
+  }, [routeCode, searchParams])
+
+  return (
+    <>
+      <div className="card">
+        <div className="card-header"><h1 className="card-title">Tra cứu phả hệ & Chứng thực QR công khai (GS1 Digital Link)</h1></div>
+        <div className="row" style={{ alignItems: 'flex-end' }}>
+          <Field label="Nhập mã lô hoặc quét QR">
+            <input value={code} onChange={e => setCode(e.target.value)} onKeyDown={e => e.key === 'Enter' && doTrace()} placeholder="VD: GAO-ST25-2026-A, HUB-USBC-2604" />
+          </Field>
+          <button type="button" className="btn sm" onClick={() => doTrace()}><Icon name="search" size={14} /> Tra cứu phả hệ</button>
+        </div>
+      </div>
+      {err && <Flash msg={{ ok: false, text: err }} />}
+      {res && res.recalled && (
+        <div className="flash err">CẢNH BÁO THU HỒI SẢN PHẨM: {res.recallReason || 'Lô hàng hoặc nguyên liệu nguồn đã bị thu hồi.'}</div>
+      )}
+      {res && (
+        <div className="card" style={{ background: 'var(--brand-soft)', borderColor: 'var(--brand-border)' }}>
+          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <div className="muted" style={{ color: 'var(--brand)', fontWeight: 700, fontSize: 11.5, textTransform: 'uppercase' }}>Chứng nhận truy xuất nguồn gốc GS1</div>
+              <h2 style={{ margin: '4px 0' }}>{res.product} — <span className="mono">{res.code}</span></h2>
+              <div className="muted">Xuất xứ gốc: {res.origin || 'Theo chuỗi sự kiện'} {res.hsCode ? `· HS Code ${res.hsCode}` : ''} · Phả hệ gồm {res.parents.length} lô nguyên liệu</div>
+            </div>
+            <QrImg text={`${window.location.origin}/trace/${encodeURIComponent(res.code)}`} size={88} />
+          </div>
+        </div>
+      )}
+      {res && <TraceNode t={res} />}
+    </>
+  )
+}

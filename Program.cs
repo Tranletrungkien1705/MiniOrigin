@@ -1,11 +1,12 @@
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using MiniOrigin.Data;
 using MiniOrigin.Models;
 using MiniOrigin.Services;
 using Serilog;
 
+LowMemPdfWriter.EnsureFontResolver();
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
-QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 FleetObs.ConfigureLogger("miniorigin");
 
 var builder = WebApplication.CreateBuilder(args);
@@ -14,23 +15,71 @@ builder.WebHost.UseUrls($"http://0.0.0.0:{Environment.GetEnvironmentVariable("PO
 
 var conn = Environment.GetEnvironmentVariable("CONNECTION_STRING")
     ?? builder.Configuration.GetConnectionString("DefaultConnection") ?? "Data Source=miniorigin.db";
+var usePostgres = DbUtil.IsPostgres(conn);
 builder.Services.AddDbContext<AppDbContext>(o =>
 {
-    if (DbUtil.IsPostgres(conn)) o.UseNpgsql(DbUtil.ToNpgsql(conn));
+    if (usePostgres) o.UseNpgsql(DbUtil.ToNpgsql(conn));
     else o.UseSqlite(conn);
 });
 builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IOriginService, OriginService>();
 builder.Services.AddScoped<IOriginExportService, OriginExportService>();
+builder.Services.AddSingleton<StartupSeedState>();
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+    o.KnownNetworks.Clear();
+    o.KnownProxies.Clear();
+});
 builder.Services.AddFleetObs();
-builder.Services.AddControllersWithViews();
+builder.Services.AddControllers();
 
 var app = builder.Build();
-using (var scope = app.Services.CreateScope())
+app.UseForwardedHeaders();
+
+var seedState = app.Services.GetRequiredService<StartupSeedState>();
+if (usePostgres && !app.Environment.IsEnvironment("Testing"))
+{
+    app.Lifetime.ApplicationStarted.Register(() =>
+    {
+        _ = Task.Run(async () =>
+        {
+            for (var attempt = 1; attempt <= 3; attempt++)
+            {
+                try
+                {
+                    using var scope = app.Services.CreateScope();
+                    await Seeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+                    seedState.MarkReady();
+                    Log.Information("MiniOrigin PostgreSQL background seeding completed.");
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "MiniOrigin PostgreSQL seeding attempt {Attempt} failed.", attempt);
+                    if (attempt < 3) await Task.Delay(3000);
+                    else seedState.MarkFailed(ex);
+                }
+            }
+        });
+    });
+}
+else
+{
+    using var scope = app.Services.CreateScope();
     await Seeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    seedState.MarkReady();
+}
 
 app.UseFleetObs();
 FleetObs.ReportLicense(Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com", "miniorigin");
+
+app.Use(async (ctx, next) =>
+{
+    if (ctx.Request.Path.StartsWithSegments("/api"))
+        await seedState.WaitReadyAsync(ctx.RequestAborted);
+    await next();
+});
 
 app.Use(async (ctx, next) =>
 {
@@ -40,7 +89,7 @@ app.Use(async (ctx, next) =>
     {
         using var lookup = app.Services.CreateScope();
         var ldb = lookup.ServiceProvider.GetRequiredService<AppDbContext>();
-        var org = await ldb.Orgs.FirstOrDefaultAsync(o => o.ApiKey == key);
+        var org = await ldb.Orgs.FirstOrDefaultAsync(o => o.ApiKey == key && o.IsActive);
         if (org != null) ctx.RequestServices.GetRequiredService<ITenantContext>().OrgId = org.Id;
     }
     await next();
@@ -48,14 +97,13 @@ app.Use(async (ctx, next) =>
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.MapGet("/healthz", () => "ok");
+app.MapGet("/healthz", () => Results.Ok(new { status = "ok", seeded = seedState.IsReady }));
 app.MapGet("/api/summary", async (IOriginService svc) =>
 {
     var d = await svc.DashboardAsync();
     return Results.Ok(new { lots = d.Lots, events = d.Events, ctes = d.Ctes, glns = d.Glns });
 });
 
-// Tra cứu nguồn gốc công khai theo mã lô (xuyên tenant).
 app.MapGet("/api/trace/{code}", async (string code, IOriginService svc) =>
 {
     var t = await svc.TraceByCodeAsync(code);
@@ -63,7 +111,7 @@ app.MapGet("/api/trace/{code}", async (string code, IOriginService svc) =>
     object Map(LotTrace x) => new
     {
         code = x.Lot.Code, product = x.Lot.ProductName, origin = x.Lot.OriginGln?.Name,
-        events = x.Events.Select(e => new { e.Ev.CteName, when = e.Ev.EventTime, at = e.Ev.GlnName, e.Ev.Operator, kde = e.Kdes.Select(k => new { k.Label, k.Value, k.Unit }) }),
+        events = x.Events.Select(e => new { e.Ev.CteName, e.Ev.BizStep, when = e.Ev.EventTime, at = e.Ev.GlnName, e.Ev.Operator, kde = e.Kdes.Select(k => new { k.Label, k.Value, k.Unit }) }),
         parents = x.Parents.Select(Map)
     };
     return Results.Ok(Map(t));
@@ -72,12 +120,11 @@ app.MapGet("/api/trace/{code}", async (string code, IOriginService svc) =>
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
     if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
-    var org = new Org { Name = dto.Name.Trim(), ApiKey = "origin_" + Guid.NewGuid().ToString("N") };
+    var org = new Org { Code = "ORG-" + Guid.NewGuid().ToString("N")[..4].ToUpperInvariant(), Name = dto.Name.Trim(), ApiKey = "origin_" + Guid.NewGuid().ToString("N") };
     db.Orgs.Add(org); await db.SaveChangesAsync();
     return Results.Ok(new { orgId = org.Id, apiKey = org.ApiKey });
 });
 
-// Import địa điểm GLN thật từ Mst_Dealer (dedupe theo Code)
 app.MapPost("/api/import/glns", async (List<ImportGlnDto> rows, AppDbContext db, ITenantContext tc) =>
 {
     if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
@@ -95,7 +142,6 @@ app.MapPost("/api/import/glns", async (List<ImportGlnDto> rows, AppDbContext db,
     return Results.Ok(new { added, skipped, total = added + skipped });
 });
 
-// Import sản phẩm truy xuất từ Mst_CarModel (dedupe theo Code)
 app.MapPost("/api/import/products", async (List<ImportOriginProdDto> rows, AppDbContext db, ITenantContext tc) =>
 {
     if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
@@ -113,7 +159,6 @@ app.MapPost("/api/import/products", async (List<ImportOriginProdDto> rows, AppDb
     return Results.Ok(new { added, skipped, total = added + skipped });
 });
 
-// Import lô hàng thật từ Car_VIN (dedupe theo Code, lookup Product+GLN theo code)
 app.MapPost("/api/import/lots", async (List<ImportLotDto> rows, AppDbContext db, ITenantContext tc) =>
 {
     if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
@@ -144,7 +189,7 @@ app.MapPost("/api/import/lots", async (List<ImportLotDto> rows, AppDbContext db,
     return Results.Ok(new { added, skipped, total = added + skipped });
 });
 
-app.MapControllerRoute(name: "default", pattern: "{controller=Home}/{action=Index}/{id?}");
+app.MapControllers();
 app.MapFallbackToFile("index.html");
 app.Run();
 
@@ -152,3 +197,18 @@ record RegisterOrgDto(string Name);
 record ImportGlnDto(string? Code, string? Name, string? Address);
 record ImportOriginProdDto(string? Code, string? Name, string? Unit);
 record ImportLotDto(string? Code, string? ProductCode, string? ProductName, string? GlnCode);
+
+sealed class StartupSeedState
+{
+    private readonly TaskCompletionSource _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public bool IsReady { get; private set; }
+    public void MarkReady() { IsReady = true; _tcs.TrySetResult(); }
+    public void MarkFailed(Exception ex) { _tcs.TrySetException(ex); }
+    public async Task WaitReadyAsync(CancellationToken ct)
+    {
+        if (IsReady) return;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(20));
+        await _tcs.Task.WaitAsync(cts.Token);
+    }
+}

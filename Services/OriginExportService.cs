@@ -4,9 +4,6 @@ using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using MiniOrigin.Data;
 using MiniOrigin.Models;
-using QuestPDF.Fluent;
-using QuestPDF.Helpers;
-using QuestPDF.Infrastructure;
 
 namespace MiniOrigin.Services;
 
@@ -23,19 +20,15 @@ public interface IOriginExportService
     Task<byte[]> ExportOriginExcelAsync();
     Task<byte[]> ExportOriginPdfAsync();
     Task<byte[]?> ExportLotCertificatePdfAsync(int lotId);
+    Task<byte[]?> ExportCoCertificatePdfAsync(int coId);
+    Task<byte[]> ExportOriginBiExcelAsync();
+    Task<byte[]> ExportOriginBiPdfAsync();
     byte[] ExportTableExcel(TableExportRequest req);
     byte[] ExportTablePdf(TableExportRequest req);
 }
 
 public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) : IOriginExportService
 {
-    private static readonly string PdfFont = OperatingSystem.IsLinux() ? "DejaVu Sans" : "Arial";
-
-    static OriginExportService()
-    {
-        QuestPDF.Settings.License = LicenseType.Community;
-    }
-
     public async Task<byte[]> ExportOriginExcelAsync()
     {
         var lots = await db.Lots
@@ -52,14 +45,15 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
             .ToListAsync();
 
         var links = await db.LotLinks.ToListAsync();
+        var cos = await db.CoCertificates.ToListAsync();
         var lotMap = lots.ToDictionary(l => l.Id, l => l);
 
         using var wb = new XLWorkbook();
 
         // Sheet 1: Lô sản xuất (Lots/Batches)
         var wsLots = wb.Worksheets.Add("LoSanXuat");
-        string[] lotHeaders = { "Mã lô", "Tên sản phẩm", "Xuất xứ (GLN)", "Mã GLN", "Số lượng", "ĐVT", "Trạng thái", "Số sự kiện", "Ngày tạo" };
-        double[] lotWidths = { 22, 30, 28, 16, 12, 10, 14, 12, 18 };
+        string[] lotHeaders = { "Mã lô", "Tên sản phẩm", "HS Code", "Xuất xứ (GLN)", "Mã GLN", "Số lượng", "ĐVT", "FOB/ĐV ($)", "Trạng thái", "Số sự kiện", "Ngày tạo" };
+        double[] lotWidths = { 22, 30, 14, 28, 16, 12, 10, 13, 14, 12, 18 };
         WriteHeader(wsLots, lotHeaders, lotWidths);
         for (int i = 0; i < lots.Count; i++)
         {
@@ -67,21 +61,24 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
             int r = i + 2;
             wsLots.Cell(r, 1).Value = l.Code;
             wsLots.Cell(r, 2).Value = l.ProductName;
-            wsLots.Cell(r, 3).Value = l.OriginGln?.Name ?? "—";
-            wsLots.Cell(r, 4).Value = l.OriginGln?.Code ?? "—";
-            wsLots.Cell(r, 5).Value = l.Quantity;
-            wsLots.Cell(r, 5).Style.NumberFormat.Format = "#,##0.###";
-            wsLots.Cell(r, 6).Value = l.Unit ?? "";
-            wsLots.Cell(r, 7).Value = Ui.Lot(l.Status).text;
-            wsLots.Cell(r, 8).Value = l.Events.Count;
-            wsLots.Cell(r, 9).Value = l.CreatedAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            wsLots.Cell(r, 3).Value = l.HsCode ?? "—";
+            wsLots.Cell(r, 4).Value = l.OriginGln?.Name ?? "—";
+            wsLots.Cell(r, 5).Value = l.OriginGln?.Code ?? "—";
+            wsLots.Cell(r, 6).Value = l.Quantity;
+            wsLots.Cell(r, 6).Style.NumberFormat.Format = "#,##0.###";
+            wsLots.Cell(r, 7).Value = l.Unit ?? "";
+            wsLots.Cell(r, 8).Value = l.FobUnitValue;
+            wsLots.Cell(r, 8).Style.NumberFormat.Format = "#,##0.00";
+            wsLots.Cell(r, 9).Value = Ui.Lot(l.Status).text;
+            wsLots.Cell(r, 10).Value = l.Events.Count;
+            wsLots.Cell(r, 11).Value = l.CreatedAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
             StyleDataRow(wsLots, r, lotHeaders.Length, i % 2 == 1);
         }
 
-        // Sheet 2: Sự kiện CTE / KDE
+        // Sheet 2: Sự kiện CTE / KDE & EPCIS BizStep
         var wsEv = wb.Worksheets.Add("SuKien_CTE_KDE");
-        string[] evHeaders = { "Mã lô", "Sản phẩm", "STT", "Sự kiện (CTE)", "Địa điểm (GLN)", "Thời gian", "Người thực hiện", "Ghi chú", "Dữ liệu KDE" };
-        double[] evWidths = { 20, 26, 8, 22, 26, 18, 18, 24, 38 };
+        string[] evHeaders = { "Mã lô", "Sản phẩm", "STT", "EPCIS Stage", "Sự kiện (CTE)", "Địa điểm (GLN)", "Thời gian", "Người thực hiện", "Ghi chú", "Dữ liệu KDE" };
+        double[] evWidths = { 20, 26, 8, 16, 22, 26, 18, 18, 24, 38 };
         WriteHeader(wsEv, evHeaders, evWidths);
         for (int i = 0; i < events.Count; i++)
         {
@@ -90,19 +87,20 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
             wsEv.Cell(r, 1).Value = e.Lot?.Code ?? $"#{e.LotId}";
             wsEv.Cell(r, 2).Value = e.Lot?.ProductName ?? "—";
             wsEv.Cell(r, 3).Value = e.Sequence;
-            wsEv.Cell(r, 4).Value = e.CteName;
-            wsEv.Cell(r, 5).Value = e.GlnName ?? "—";
-            wsEv.Cell(r, 6).Value = e.EventTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
-            wsEv.Cell(r, 7).Value = e.Operator ?? "—";
-            wsEv.Cell(r, 8).Value = e.Note ?? "";
-            wsEv.Cell(r, 9).Value = FormatKdeInline(e.KdeJson);
+            wsEv.Cell(r, 4).Value = e.BizStep;
+            wsEv.Cell(r, 5).Value = e.CteName;
+            wsEv.Cell(r, 6).Value = e.GlnName ?? "—";
+            wsEv.Cell(r, 7).Value = e.EventTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            wsEv.Cell(r, 8).Value = e.Operator ?? "—";
+            wsEv.Cell(r, 9).Value = e.Note ?? "";
+            wsEv.Cell(r, 10).Value = FormatKdeInline(e.KdeJson);
             StyleDataRow(wsEv, r, evHeaders.Length, i % 2 == 1);
         }
 
-        // Sheet 3: Hồ sơ Chứng nhận Xuất xứ & Phả hệ
+        // Sheet 3: Hồ sơ Chứng nhận Xuất xứ C/O & Phả hệ
         var wsCert = wb.Worksheets.Add("ChungNhan_XuatXu");
-        string[] certHeaders = { "Mã lô", "Sản phẩm", "Xuất xứ GLN", "Địa chỉ GLN", "Chuỗi CTE đã ghi", "Lô nguyên liệu cha", "Tình trạng chứng nhận" };
-        double[] certWidths = { 22, 28, 26, 30, 18, 26, 20 };
+        string[] certHeaders = { "Mã lô", "Sản phẩm", "Xuất xứ GLN", "Số C/O", "Mẫu C/O", "RVC (%)", "Tiết kiệm thuế ($)", "Chuỗi CTE", "Lô cha", "Tình trạng chứng nhận" };
+        double[] certWidths = { 22, 28, 26, 20, 12, 12, 16, 12, 24, 20 };
         WriteHeader(wsCert, certHeaders, certWidths);
         for (int i = 0; i < lots.Count; i++)
         {
@@ -111,17 +109,23 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
             var parentCodes = links
                 .Where(x => x.ChildLotId == l.Id && lotMap.ContainsKey(x.ParentLotId))
                 .Select(x => lotMap[x.ParentLotId].Code);
+            var co = cos.FirstOrDefault(c => c.LotId == l.Id || c.LotCode == l.Code);
             var certStatus = l.Status == LotStatus.Recalled
                 ? "Thu hồi / Cảnh báo"
-                : l.Events.Count > 0 ? "Đủ điều kiện cấp" : "Chưa có sự kiện";
+                : co != null ? Ui.CoStatus(co.Status).text : l.Events.Count > 0 ? "Đủ dữ kiện EPCIS" : "Chưa có sự kiện";
 
             wsCert.Cell(r, 1).Value = l.Code;
             wsCert.Cell(r, 2).Value = l.ProductName;
             wsCert.Cell(r, 3).Value = l.OriginGln?.Name ?? "—";
-            wsCert.Cell(r, 4).Value = l.OriginGln?.Address ?? "—";
-            wsCert.Cell(r, 5).Value = l.Events.Count;
-            wsCert.Cell(r, 6).Value = string.Join(", ", parentCodes);
-            wsCert.Cell(r, 7).Value = certStatus;
+            wsCert.Cell(r, 4).Value = co?.CoNumber ?? "—";
+            wsCert.Cell(r, 5).Value = co?.FormType ?? "—";
+            wsCert.Cell(r, 6).Value = co?.CalculatedRvcPct ?? 0m;
+            wsCert.Cell(r, 6).Style.NumberFormat.Format = "0.00";
+            wsCert.Cell(r, 7).Value = co?.DutySavedAmount ?? 0m;
+            wsCert.Cell(r, 7).Style.NumberFormat.Format = "#,##0.00";
+            wsCert.Cell(r, 8).Value = l.Events.Count;
+            wsCert.Cell(r, 9).Value = string.Join(", ", parentCodes);
+            wsCert.Cell(r, 10).Value = certStatus;
             StyleDataRow(wsCert, r, certHeaders.Length, i % 2 == 1);
         }
 
@@ -133,130 +137,72 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
     public async Task<byte[]> ExportOriginPdfAsync()
     {
         var orgName = await ResolveOrgNameAsync();
-        var lots = await db.Lots
-            .Include(l => l.OriginGln)
-            .Include(l => l.Events)
-            .OrderByDescending(l => l.Id)
-            .ToListAsync();
-        var ctes = await db.Ctes.Include(c => c.Kdes).OrderBy(c => c.Ordinal).ToListAsync();
+        var lots = await db.Lots.Include(l => l.OriginGln).Include(l => l.Events).OrderByDescending(l => l.Id).ToListAsync();
+        var ctes = await db.Ctes.OrderBy(c => c.Ordinal).ToListAsync();
         var glns = await db.Glns.OrderBy(g => g.Name).ToListAsync();
-        var events = await db.Events.Include(e => e.Lot).OrderByDescending(e => e.EventTime).Take(50).ToListAsync();
+        var cos = await db.CoCertificates.OrderByDescending(c => c.Id).ToListAsync();
+        var events = await db.Events.Include(e => e.Lot).OrderByDescending(e => e.EventTime).Take(30).ToListAsync();
 
-        var doc = Document.Create(container =>
-        {
-            container.Page(page =>
+        using var pdf = new LowMemPdfWriter(
+            "MINIORIGIN GS1 · TRUY XUẤT NGUỒN GỐC & CHỨNG NHẬN XUẤT XỨ C/O",
+            "BÁO CÁO CHUỖI CUNG ỨNG EPCIS & HỒ SƠ C/O FORM E / FORM D",
+            $"Đơn vị: {orgName} · Lô: {lots.Count} · C/O: {cos.Count} · GLN: {glns.Count}",
+            $"Xuất lúc: {DateTime.Now:dd/MM/yyyy HH:mm}",
+            "Hệ thống Truy xuất Xuất xứ GS1 MiniOrigin — Managed PdfSharpCore",
+            landscape: true);
+
+        pdf.AddKpiRow(
+        [
+            ("Tổng lô sản xuất", lots.Count.ToString()),
+            ("Sự kiện EPCIS/CTE", events.Count.ToString()),
+            ("Hồ sơ C/O", cos.Count.ToString()),
+            ("C/O Đã cấp", cos.Count(c => c.Status == CoCertStatus.Issued).ToString()),
+            ("Tiết kiệm thuế FTA", $"${cos.Where(c => c.Status == CoCertStatus.Issued).Sum(c => c.DutySavedAmount):N0}")
+        ]);
+
+        pdf.AddSectionHeading("1. DANH SÁCH LÔ SẢN XUẤT & XUẤT XỨ GS1 (GLN)");
+        pdf.AddTable(
+            ["Mã lô", "Sản phẩm", "HS Code", "Xuất xứ GLN", "Số lượng", "CTE", "Trạng thái"],
+            [1.3, 2.2, 1.0, 2.0, 1.0, 0.5, 1.0],
+            lots.Select(l => (IReadOnlyList<string>)new[]
             {
-                page.Size(PageSizes.A4.Landscape());
-                page.Margin(22);
-                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(8.5f).FontColor("#1E293B"));
+                l.Code, l.ProductName, l.HsCode ?? "—", l.OriginGln?.Name ?? "—",
+                $"{l.Quantity:0.###} {l.Unit}", l.Events.Count.ToString(), Ui.Lot(l.Status).text
+            }).ToList());
 
-                page.Header().Column(col =>
+        if (cos.Count > 0)
+        {
+            pdf.AddSectionHeading("2. TỔNG HỢP HỒ SƠ CHỨNG NHẬN XUẤT XỨ C/O (FORM E / FORM D)");
+            pdf.AddTable(
+                ["Số C/O", "Mẫu", "Mã lô", "HS Code", "FOB ($)", "RVC (%)", "Tiết kiệm ($)", "Trạng thái"],
+                [1.4, 0.8, 1.3, 1.0, 1.0, 0.8, 1.0, 1.2],
+                cos.Select(c => (IReadOnlyList<string>)new[]
                 {
-                    col.Item().Row(row =>
-                    {
-                        row.RelativeItem().Column(c =>
-                        {
-                            c.Item().Text("BÁO CÁO TRUY XUẤT XUẤT XỨ & CHUỖI CUNG ỨNG CTE/KDE").FontSize(14).Bold().FontColor("#0F766E");
-                            c.Item().Text($"Đơn vị: {orgName}  |  Ngày xuất: {DateTime.Now:dd/MM/yyyy HH:mm}").FontSize(8.5f).FontColor("#475569");
-                        });
-                        row.ConstantItem(240).AlignRight().Column(c =>
-                        {
-                            c.Item().AlignRight().Text("MiniOrigin GS1 Traceability").FontSize(9).Bold().FontColor("#0F766E");
-                            c.Item().AlignRight().Text($"Lô: {lots.Count}  |  CTE: {ctes.Count}  |  GLN: {glns.Count}  |  Sự kiện: {events.Count}").FontSize(8).FontColor("#64748B");
-                        });
-                    });
-                    col.Item().PaddingTop(6).LineHorizontal(1.2f).LineColor("#0F766E");
-                });
+                    c.CoNumber, c.FormType, c.LotCode, c.HsCode,
+                    $"${c.FobTotalValue:N0}", $"{c.CalculatedRvcPct:0.0}%",
+                    $"${c.DutySavedAmount:N0}", Ui.CoStatus(c.Status).text
+                }).ToList());
+        }
 
-                page.Content().PaddingTop(8).Column(col =>
+        if (events.Count > 0)
+        {
+            pdf.AddSectionHeading($"3. NHẬT KÝ SỰ KIỆN EPCIS 2.0 ({events.Count} GẦN NHẤT)");
+            pdf.AddTable(
+                ["Mã lô", "Stage", "Sự kiện CTE", "Địa điểm GLN", "Thời gian", "Thông số KDE"],
+                [1.2, 1.0, 1.3, 1.6, 1.1, 2.0],
+                events.Select(e => (IReadOnlyList<string>)new[]
                 {
-                    col.Spacing(10);
-                    col.Item().Text("1. Danh sách Lô sản xuất & Xuất xứ GS1 (GLN)").FontSize(10).Bold().FontColor("#0F766E");
-                    col.Item().Table(table =>
-                    {
-                        table.ColumnsDefinition(cols =>
-                        {
-                            cols.ConstantColumn(110);
-                            cols.RelativeColumn(2f);
-                            cols.RelativeColumn(1.8f);
-                            cols.ConstantColumn(75);
-                            cols.ConstantColumn(55);
-                            cols.ConstantColumn(75);
-                        });
-                        table.Header(h =>
-                        {
-                            foreach (var t in new[] { "Mã lô", "Sản phẩm", "Xuất xứ GLN", "Số lượng", "Sự kiện", "Trạng thái" })
-                                h.Cell().Background("#0F766E").Padding(5).Text(t).FontColor("#FFFFFF").Bold().FontSize(8);
-                        });
-                        for (int i = 0; i < lots.Count; i++)
-                        {
-                            var l = lots[i];
-                            var bg = i % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
-                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(l.Code).Bold();
-                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(l.ProductName);
-                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(l.OriginGln?.Name ?? "—");
-                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).AlignRight().Text($"{l.Quantity:0.###} {l.Unit}");
-                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).AlignRight().Text(l.Events.Count.ToString());
-                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(Ui.Lot(l.Status).text);
-                        }
-                    });
+                    e.Lot?.Code ?? $"#{e.LotId}", e.BizStep, e.CteName, e.GlnName ?? "—",
+                    e.EventTime.ToString("dd/MM/yyyy HH:mm"), FormatKdeInline(e.KdeJson)
+                }).ToList());
+        }
 
-                    if (events.Count > 0)
-                    {
-                        col.Item().PaddingTop(6).Text($"2. Nhật ký sự kiện chuỗi cung ứng CTE/KDE ({events.Count} gần nhất)").FontSize(10).Bold().FontColor("#0F766E");
-                        col.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(cols =>
-                            {
-                                cols.ConstantColumn(95);
-                                cols.RelativeColumn(1.2f);
-                                cols.RelativeColumn(1.4f);
-                                cols.ConstantColumn(85);
-                                cols.RelativeColumn(2f);
-                            });
-                            table.Header(h =>
-                            {
-                                foreach (var t in new[] { "Mã lô", "Sự kiện (CTE)", "Địa điểm (GLN)", "Thời gian", "Dữ liệu KDE" })
-                                    h.Cell().Background("#0F766E").Padding(5).Text(t).FontColor("#FFFFFF").Bold().FontSize(8);
-                            });
-                            for (int i = 0; i < events.Count; i++)
-                            {
-                                var e = events[i];
-                                var bg = i % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
-                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(e.Lot?.Code ?? $"#{e.LotId}");
-                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(e.CteName).Bold();
-                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(e.GlnName ?? "—");
-                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(e.EventTime.ToString("dd/MM/yyyy HH:mm"));
-                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(FormatKdeInline(e.KdeJson));
-                            }
-                        });
-                    }
-                });
-
-                page.Footer().Row(r =>
-                {
-                    r.RelativeItem().Text("Hệ thống Truy xuất Xuất xứ GS1 MiniOrigin").FontSize(7.5f).FontColor("#64748B");
-                    r.ConstantItem(120).AlignRight().Text(x =>
-                    {
-                        x.Span("Trang ").FontSize(7.5f).FontColor("#64748B");
-                        x.CurrentPageNumber().FontSize(7.5f).FontColor("#64748B");
-                        x.Span(" / ").FontSize(7.5f).FontColor("#64748B");
-                        x.TotalPages().FontSize(7.5f).FontColor("#64748B");
-                    });
-                });
-            });
-        });
-
-        return doc.GeneratePdf();
+        return pdf.Finish();
     }
 
     public async Task<byte[]?> ExportLotCertificatePdfAsync(int lotId)
     {
-        var lot = await db.Lots
-            .Include(l => l.OriginGln)
-            .Include(l => l.Events)
-            .FirstOrDefaultAsync(l => l.Id == lotId);
-
+        var lot = await db.Lots.Include(l => l.OriginGln).Include(l => l.Events).FirstOrDefaultAsync(l => l.Id == lotId);
         if (lot == null) return null;
 
         var orgName = await ResolveOrgNameAsync();
@@ -264,126 +210,182 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
         var parents = await db.Lots.Include(p => p.OriginGln).Where(p => parentIds.Contains(p.Id)).ToListAsync();
         var orderedEvents = lot.Events.OrderBy(e => e.Sequence).ThenBy(e => e.EventTime).ToList();
 
-        var doc = Document.Create(container =>
-        {
-            container.Page(page =>
+        using var pdf = new LowMemPdfWriter(
+            "CHỨNG NHẬN TRUY XUẤT NGUỒN GỐC GS1 · EPCIS 2.0",
+            $"HỒ SƠ LÔ HÀNG {lot.Code}",
+            $"Sản phẩm: {lot.ProductName} · Đơn vị: {orgName}",
+            $"Ngày cấp: {DateTime.Now:dd/MM/yyyy HH:mm}",
+            $"MiniOrigin GS1 Digital Link · {lot.Code}",
+            landscape: false);
+
+        pdf.AddSectionHeading("I. THÔNG TIN ĐỊNH DANH LÔ HÀNG & MÃ QR TRA CỨU");
+        pdf.AddKeyValueGridWithQr(
+        [
+            ("Mã lô GS1", lot.Code),
+            ("Trạng thái lô", Ui.Lot(lot.Status).text),
+            ("Tên sản phẩm", lot.ProductName),
+            ("Số lượng", $"{lot.Quantity:0.###} {lot.Unit}"),
+            ("Địa điểm GLN", lot.OriginGln?.Name ?? "—"),
+            ("Mã GLN-13", lot.OriginGln?.Code ?? "—"),
+            ("Mã HS Code", lot.HsCode ?? "—"),
+            ("Ngày khởi tạo", lot.CreatedAt.ToString("dd/MM/yyyy HH:mm"))
+        ], $"https://miniorigin.app/trace/{lot.Code}", $"QR {lot.Code}");
+
+        pdf.AddSectionHeading($"II. PHẢ HỆ NGUYÊN LIỆU ĐẦU VÀO ({parents.Count})");
+        pdf.AddTable(
+            ["Mã lô cha", "Sản phẩm đầu vào", "Xuất xứ GLN", "Trạng thái"],
+            [1.4, 2.0, 1.8, 1.0],
+            parents.Select(p => (IReadOnlyList<string>)new[] { p.Code, p.ProductName, p.OriginGln?.Name ?? "—", Ui.Lot(p.Status).text }).ToList(),
+            "Lô nguyên liệu gốc (không có lô đầu vào).");
+
+        pdf.AddSectionHeading($"III. CHUỖI SỰ KIỆN KIỂM SOÁT TRỌNG YẾU CTE & KDE ({orderedEvents.Count})");
+        pdf.AddTable(
+            ["#", "Stage", "Sự kiện CTE", "Địa điểm GLN", "Thời gian", "Thông số KDE & Ghi chú"],
+            [0.4, 1.0, 1.2, 1.4, 1.0, 2.0],
+            orderedEvents.Select((e, i) =>
             {
-                page.Size(PageSizes.A4);
-                page.Margin(24);
-                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(9).FontColor("#1E293B"));
-
-                page.Header().Column(col =>
+                var kdeText = FormatKdeInline(e.KdeJson);
+                var detail = string.IsNullOrWhiteSpace(e.Note) ? kdeText : $"{kdeText} ({e.Note})";
+                return (IReadOnlyList<string>)new[]
                 {
-                    col.Item().Text("HỒ SƠ CHỨNG NHẬN XUẤT XỨ & CHUỖI SỰ KIỆN LÔ HÀNG").FontSize(13.5f).Bold().FontColor("#0F766E");
-                    col.Item().Text($"Mã lô GS1: {lot.Code}  |  Sản phẩm: {lot.ProductName}").FontSize(10.5f).Bold().FontColor("#0F172A");
-                    col.Item().Text($"Đơn vị quản lý: {orgName}  |  Ngày cấp hồ sơ: {DateTime.Now:dd/MM/yyyy HH:mm}").FontSize(8).FontColor("#64748B");
-                    col.Item().PaddingTop(6).LineHorizontal(1.2f).LineColor("#0F766E");
-                });
+                    (i + 1).ToString(), e.BizStep, e.CteName, e.GlnName ?? "—",
+                    e.EventTime.ToString("dd/MM/yyyy HH:mm"), string.IsNullOrWhiteSpace(detail) ? "—" : detail
+                };
+            }).ToList(),
+            "Chưa ghi nhận sự kiện chuỗi cung ứng cho lô này.");
 
-                page.Content().PaddingTop(10).Column(col =>
-                {
-                    col.Spacing(10);
+        pdf.AddSignatureRow("ĐẠI DIỆN SẢN XUẤT / KCS", orgName, "BỘ PHẬN TUÂN THỦ XUẤT XỨ", "Quản lý Chất lượng GS1");
+        return pdf.Finish();
+    }
 
-                    col.Item().Text("I. Thông tin định danh Lô hàng & Xuất xứ GS1").FontSize(10).Bold().FontColor("#0F766E");
-                    col.Item().Table(table =>
-                    {
-                        table.ColumnsDefinition(cols =>
-                        {
-                            cols.ConstantColumn(110);
-                            cols.RelativeColumn();
-                            cols.ConstantColumn(110);
-                            cols.RelativeColumn();
-                        });
-                        AddKvPair(table, "Mã lô GS1", lot.Code, "Trạng thái lô", Ui.Lot(lot.Status).text);
-                        AddKvPair(table, "Tên sản phẩm", lot.ProductName, "Số lượng", $"{lot.Quantity:0.###} {lot.Unit}");
-                        AddKvPair(table, "Địa điểm GLN", lot.OriginGln?.Name ?? "—", "Mã GLN-13", lot.OriginGln?.Code ?? "—");
-                        AddKvPair(table, "Địa chỉ xuất xứ", lot.OriginGln?.Address ?? "—", "Ngày khởi tạo", lot.CreatedAt.ToString("dd/MM/yyyy HH:mm"));
-                    });
+    public async Task<byte[]?> ExportCoCertificatePdfAsync(int coId)
+    {
+        var co = await db.CoCertificates.Include(c => c.Lot).FirstOrDefaultAsync(c => c.Id == coId);
+        if (co == null) return null;
+        var orgName = await ResolveOrgNameAsync();
 
-                    col.Item().Text($"II. Phả hệ nguyên liệu đầu vào ({parents.Count})").FontSize(10).Bold().FontColor("#0F766E");
-                    if (parents.Count == 0)
-                    {
-                        col.Item().Text("Lô nguyên liệu gốc (không có lô đầu vào).").Italic().FontColor("#64748B");
-                    }
-                    else
-                    {
-                        col.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(cols =>
-                            {
-                                cols.ConstantColumn(120);
-                                cols.RelativeColumn(1.8f);
-                                cols.RelativeColumn(1.6f);
-                                cols.ConstantColumn(80);
-                            });
-                            table.Header(h =>
-                            {
-                                foreach (var t in new[] { "Mã lô cha", "Sản phẩm đầu vào", "Xuất xứ GLN", "Trạng thái" })
-                                    h.Cell().Background("#0F766E").Padding(5).Text(t).FontColor("#FFFFFF").Bold().FontSize(8);
-                            });
-                            foreach (var p in parents)
-                            {
-                                table.Cell().BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(p.Code).Bold();
-                                table.Cell().BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(p.ProductName);
-                                table.Cell().BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(p.OriginGln?.Name ?? "—");
-                                table.Cell().BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(Ui.Lot(p.Status).text);
-                            }
-                        });
-                    }
+        using var pdf = new LowMemPdfWriter(
+            $"CERTIFICATE OF ORIGIN · {co.FormType.ToUpperInvariant()} ({co.FtaCode})",
+            $"CHỨNG NHẬN XUẤT XỨ {co.CoNumber}",
+            $"Đơn vị xuất khẩu: {orgName} · Nước nhập khẩu: {co.DestinationCountry}",
+            $"Ngày cấp: {(co.IssuedAt ?? co.CreatedAt):dd/MM/yyyy}",
+            $"MiniOrigin C/O Engine · {co.CoNumber}",
+            landscape: false);
 
-                    col.Item().Text($"III. Chuỗi sự kiện kiểm soát trọng yếu CTE & KDE ({orderedEvents.Count})").FontSize(10).Bold().FontColor("#0F766E");
-                    if (orderedEvents.Count == 0)
-                    {
-                        col.Item().Text("Chưa ghi nhận sự kiện chuỗi cung ứng cho lô này.").Italic().FontColor("#64748B");
-                    }
-                    else
-                    {
-                        col.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(cols =>
-                            {
-                                cols.ConstantColumn(28);
-                                cols.RelativeColumn(1.3f);
-                                cols.RelativeColumn(1.3f);
-                                cols.ConstantColumn(82);
-                                cols.RelativeColumn(2.1f);
-                            });
-                            table.Header(h =>
-                            {
-                                foreach (var t in new[] { "#", "Sự kiện CTE", "Địa điểm GLN", "Thời gian", "Thông số KDE & Ghi chú" })
-                                    h.Cell().Background("#0F766E").Padding(5).Text(t).FontColor("#FFFFFF").Bold().FontSize(8);
-                            });
-                            for (int i = 0; i < orderedEvents.Count; i++)
-                            {
-                                var e = orderedEvents[i];
-                                var bg = i % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
-                                var kdeText = FormatKdeInline(e.KdeJson);
-                                var detail = string.IsNullOrWhiteSpace(e.Note) ? kdeText : $"{kdeText} ({e.Note})";
-                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text((i + 1).ToString());
-                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(e.CteName).Bold();
-                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(e.GlnName ?? "—");
-                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(e.EventTime.ToString("dd/MM/yyyy HH:mm"));
-                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(string.IsNullOrWhiteSpace(detail) ? "—" : detail);
-                            }
-                        });
-                    }
-                });
+        pdf.AddKeyValueGridWithQr(
+        [
+            ("Số C/O", co.CoNumber),
+            ("Trạng thái hồ sơ", Ui.CoStatus(co.Status).text),
+            ("Mẫu C/O / FTA", $"{co.FormType} ({co.FtaCode})"),
+            ("Mã lô / Sản phẩm", $"{co.LotCode} — {co.ProductName}"),
+            ("Mã HS Code", co.HsCode),
+            ("Tiêu chí xuất xứ", $"{co.CriterionUsed} (Ngưỡng >= {co.RvcThresholdPct:0.#}%)"),
+            ("Giá trị FOB", $"${co.FobTotalValue:N2}"),
+            ("RVC thực tính", $"{co.CalculatedRvcPct:0.00}%")
+        ], $"https://miniorigin.app/trace/{co.LotCode}", co.CoNumber);
 
-                page.Footer().Row(r =>
-                {
-                    r.RelativeItem().Text("Chứng nhận Truy xuất Nguồn gốc GS1 — MiniOrigin").FontSize(7.5f).FontColor("#64748B");
-                    r.ConstantItem(120).AlignRight().Text(x =>
-                    {
-                        x.Span("Trang ").FontSize(7.5f).FontColor("#64748B");
-                        x.CurrentPageNumber().FontSize(7.5f).FontColor("#64748B");
-                        x.Span(" / ").FontSize(7.5f).FontColor("#64748B");
-                        x.TotalPages().FontSize(7.5f).FontColor("#64748B");
-                    });
-                });
-            });
-        });
+        pdf.AddSectionHeading("CHI TIẾT TÍNH TOÁN RVC & HIỆU QUẢ ƯU ĐÃI THUẾ QUAN");
+        pdf.AddTable(
+            ["Chỉ tiêu", "Giá trị", "Diễn giải pháp lý (TT 05/2018/TT-BCT)"],
+            [2.0, 1.2, 3.0],
+            [
+                ["Tổng trị giá FOB lô hàng", $"${co.FobTotalValue:N2}", "Giá trị giao tại cảng xuất khẩu"],
+                ["Nguyên liệu có xuất xứ (VOM)", $"${co.VomTotalValue:N2}", "Nguyên liệu nội địa / có C/O cộng gộp"],
+                ["Nguyên liệu không xuất xứ (VNM)", $"${co.VnmTotalValue:N2}", "Linh kiện nhập khẩu ngoài khối FTA"],
+                ["Tỷ lệ RVC Build-Down", $"{co.CalculatedRvcPct:0.00}%", $"Công thức ((FOB - VNM)/FOB) x 100 >= {co.RvcThresholdPct:0.#}%"],
+                ["Thuế suất MFN vs FTA", $"{co.MfnDutyRatePct:0.#}% -> {co.FtaDutyRatePct:0.#}%", $"Tiết kiệm thuế dự kiến: ${co.DutySavedAmount:N2}"]
+            ]);
 
-        return doc.GeneratePdf();
+        pdf.AddNoteBox("Xác nhận kiểm định & phê duyệt 4-mắt",
+            $"Kiểm HS Code: {co.VerifiedBy ?? "—"} ({co.VerifiedAt?.ToString("dd/MM/yyyy HH:mm") ?? "—"})\nPhê duyệt xuất xứ: {co.ApprovedBy ?? "—"} ({co.ApprovedAt?.ToString("dd/MM/yyyy HH:mm") ?? "—"})\nGhi chú: {co.Notes ?? "Đạt quy tắc xuất xứ ưu đãi."}");
+        pdf.AddSignatureRow("NGƯỜI KHAI XUẤT KHẨU", orgName, "CƠ QUAN CẤP C/O / COMPLIANCE", co.ApprovedBy ?? "Phòng QLXNK");
+        return pdf.Finish();
+    }
+
+    public async Task<byte[]> ExportOriginBiExcelAsync()
+    {
+        var cos = await db.CoCertificates.OrderByDescending(c => c.Id).ToListAsync();
+        var lots = await db.Lots.Include(l => l.Events).ToListAsync();
+        using var wb = new XLWorkbook();
+
+        var ws1 = wb.Worksheets.Add("ThongKe_CO_RVC");
+        WriteHeader(ws1, ["Số C/O", "Mẫu C/O", "FTA", "Mã lô", "Sản phẩm", "HS Code", "FOB ($)", "VNM ($)", "RVC (%)", "Ngưỡng (%)", "Thuế MFN%", "Thuế FTA%", "Tiết kiệm ($)", "Trạng thái"],
+            [18, 12, 10, 18, 28, 14, 14, 14, 10, 10, 11, 11, 15, 18]);
+        for (int i = 0; i < cos.Count; i++)
+        {
+            var c = cos[i]; int r = i + 2;
+            ws1.Cell(r, 1).Value = c.CoNumber;
+            ws1.Cell(r, 2).Value = c.FormType;
+            ws1.Cell(r, 3).Value = c.FtaCode;
+            ws1.Cell(r, 4).Value = c.LotCode;
+            ws1.Cell(r, 5).Value = c.ProductName;
+            ws1.Cell(r, 6).Value = c.HsCode;
+            ws1.Cell(r, 7).Value = c.FobTotalValue;
+            ws1.Cell(r, 8).Value = c.VnmTotalValue;
+            ws1.Cell(r, 9).Value = c.CalculatedRvcPct;
+            ws1.Cell(r, 10).Value = c.RvcThresholdPct;
+            ws1.Cell(r, 11).Value = c.MfnDutyRatePct;
+            ws1.Cell(r, 12).Value = c.FtaDutyRatePct;
+            ws1.Cell(r, 13).Value = c.DutySavedAmount;
+            ws1.Cell(r, 14).Value = Ui.CoStatus(c.Status).text;
+            StyleDataRow(ws1, r, 14, i % 2 == 1);
+        }
+
+        var ws2 = wb.Worksheets.Add("EPCIS_HoanThien");
+        WriteHeader(ws2, ["Mã lô", "Sản phẩm", "Trạng thái lô", "Số sự kiện EPCIS", "Các giai đoạn đã ghi"],
+            [20, 30, 16, 16, 48]);
+        for (int i = 0; i < lots.Count; i++)
+        {
+            var l = lots[i]; int r = i + 2;
+            ws2.Cell(r, 1).Value = l.Code;
+            ws2.Cell(r, 2).Value = l.ProductName;
+            ws2.Cell(r, 3).Value = Ui.Lot(l.Status).text;
+            ws2.Cell(r, 4).Value = l.Events.Count;
+            ws2.Cell(r, 5).Value = string.Join(" -> ", l.Events.OrderBy(e => e.Sequence).Select(e => e.BizStep).Distinct());
+            StyleDataRow(ws2, r, 5, i % 2 == 1);
+        }
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public async Task<byte[]> ExportOriginBiPdfAsync()
+    {
+        var orgName = await ResolveOrgNameAsync();
+        var cos = await db.CoCertificates.OrderByDescending(c => c.Id).ToListAsync();
+        var issued = cos.Where(c => c.Status == CoCertStatus.Issued).ToList();
+        using var pdf = new LowMemPdfWriter(
+            "MINIORIGIN BI · BÁO CÁO TUÂN THỦ XUẤT XỨ & TỐI ƯU THUẾ FTA",
+            "BÁO CÁO QUẢN TRỊ C/O, ĐỘ NHẠY RVC & EPCIS COMPLIANCE",
+            $"Đơn vị: {orgName} · Tổng C/O: {cos.Count} · Đã cấp: {issued.Count}",
+            $"Ngày xuất: {DateTime.Now:dd/MM/yyyy HH:mm}",
+            "MiniOrigin Compliance BI · PdfSharpCore",
+            landscape: true);
+
+        var avgRvc = cos.Where(c => c.CalculatedRvcPct > 0).Select(c => c.CalculatedRvcPct).DefaultIfEmpty(0m).Average();
+        pdf.AddKpiRow(
+        [
+            ("Hồ sơ C/O", cos.Count.ToString()),
+            ("Đã cấp chính thức", issued.Count.ToString()),
+            ("RVC trung bình", $"{avgRvc:0.0}%"),
+            ("Tổng FOB C/O", $"${cos.Sum(c => c.FobTotalValue):N0}"),
+            ("Thuế tiết kiệm (Issued)", $"${issued.Sum(c => c.DutySavedAmount):N0}")
+        ]);
+
+        pdf.AddSectionHeading("PHÂN TÍCH ĐỘ NHẠY RVC (>=40%) & TIẾT KIỆM THUẾ THEO HỒ SƠ C/O");
+        pdf.AddTable(
+            ["Số C/O", "Mẫu", "Mã lô", "HS Code", "FOB ($)", "VNM ($)", "RVC (%)", "Biên độ", "Tiết kiệm ($)", "Trạng thái"],
+            [1.4, 0.7, 1.3, 0.9, 0.9, 0.9, 0.7, 0.7, 0.9, 1.1],
+            cos.Select(c => (IReadOnlyList<string>)new[]
+            {
+                c.CoNumber, c.FormType, c.LotCode, c.HsCode,
+                $"${c.FobTotalValue:N0}", $"${c.VnmTotalValue:N0}",
+                $"{c.CalculatedRvcPct:0.0}%", $"{c.CalculatedRvcPct - c.RvcThresholdPct:+0.0;-0.0;0.0}%",
+                $"${c.DutySavedAmount:N0}", Ui.CoStatus(c.Status).text
+            }).ToList());
+
+        return pdf.Finish();
     }
 
     public byte[] ExportTableExcel(TableExportRequest req)
@@ -423,65 +425,25 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
         var rows = req.Rows ?? new List<List<object?>>();
         var title = string.IsNullOrWhiteSpace(req.Title) ? "BÁO CÁO DỮ LIỆU MINIORIGIN" : req.Title.Trim();
         var subtitle = string.IsNullOrWhiteSpace(req.Subtitle)
-            ? $"Tổng số dòng: {rows.Count}  |  Ngày xuất: {DateTime.Now:dd/MM/yyyy HH:mm}"
+            ? $"Tổng số dòng: {rows.Count} | Ngày xuất: {DateTime.Now:dd/MM/yyyy HH:mm}"
             : req.Subtitle.Trim();
 
-        var doc = Document.Create(container =>
-        {
-            container.Page(page =>
-            {
-                page.Size(headers.Count > 6 ? PageSizes.A4.Landscape() : PageSizes.A4);
-                page.Margin(22);
-                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(8.5f).FontColor("#1E293B"));
+        using var pdf = new LowMemPdfWriter(
+            "MINIORIGIN GS1 · XUẤT DỮ LIỆU BẢNG",
+            title.ToUpperInvariant(),
+            subtitle,
+            $"Xuất lúc: {DateTime.Now:dd/MM/yyyy HH:mm}",
+            "Hệ thống Truy xuất Xuất xứ GS1 MiniOrigin",
+            landscape: headers.Count > 5);
 
-                page.Header().Column(col =>
-                {
-                    col.Item().Text(title).FontSize(13).Bold().FontColor("#0F766E");
-                    col.Item().Text(subtitle).FontSize(8).FontColor("#64748B");
-                    col.Item().PaddingTop(5).LineHorizontal(1.2f).LineColor("#0F766E");
-                });
-
-                page.Content().PaddingTop(8).Table(table =>
-                {
-                    table.ColumnsDefinition(cols =>
-                    {
-                        for (int i = 0; i < headers.Count; i++)
-                        {
-                            if (req.ColumnWidths != null && i < req.ColumnWidths.Count && req.ColumnWidths[i] > 0)
-                                cols.RelativeColumn((float)req.ColumnWidths[i]);
-                            else
-                                cols.RelativeColumn();
-                        }
-                    });
-                    table.Header(h =>
-                    {
-                        foreach (var hdr in headers)
-                            h.Cell().Background("#0F766E").Padding(5).Text(hdr).FontColor("#FFFFFF").Bold().FontSize(8);
-                    });
-                    for (int r = 0; r < rows.Count; r++)
-                    {
-                        var row = rows[r];
-                        var bg = r % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
-                        for (int c = 0; c < headers.Count; c++)
-                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(Stringify(c < row.Count ? row[c] : null));
-                    }
-                });
-
-                page.Footer().Row(r =>
-                {
-                    r.RelativeItem().Text("Hệ thống Truy xuất Xuất xứ GS1 MiniOrigin").FontSize(7.5f).FontColor("#64748B");
-                    r.ConstantItem(120).AlignRight().Text(x =>
-                    {
-                        x.Span("Trang ").FontSize(7.5f).FontColor("#64748B");
-                        x.CurrentPageNumber().FontSize(7.5f).FontColor("#64748B");
-                        x.Span(" / ").FontSize(7.5f).FontColor("#64748B");
-                        x.TotalPages().FontSize(7.5f).FontColor("#64748B");
-                    });
-                });
-            });
-        });
-
-        return doc.GeneratePdf();
+        var weights = Enumerable.Range(0, headers.Count)
+            .Select(i => req.ColumnWidths != null && i < req.ColumnWidths.Count && req.ColumnWidths[i] > 0 ? req.ColumnWidths[i] : 1.0)
+            .ToArray();
+        var strRows = rows
+            .Select(r => (IReadOnlyList<string>)Enumerable.Range(0, headers.Count).Select(c => Stringify(c < r.Count ? r[c] : null)).ToArray())
+            .ToList();
+        pdf.AddTable(headers, weights, strRows);
+        return pdf.Finish();
     }
 
     private async Task<string> ResolveOrgNameAsync()
@@ -532,14 +494,6 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
         r.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
     }
 
-    private static void AddKvPair(TableDescriptor table, string k1, string v1, string k2, string v2)
-    {
-        table.Cell().Background("#F1F5F9").Border(0.5f).BorderColor("#CBD5E1").Padding(4).Text(k1).Bold().FontSize(8);
-        table.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(4).Text(v1).FontSize(8.5f);
-        table.Cell().Background("#F1F5F9").Border(0.5f).BorderColor("#CBD5E1").Padding(4).Text(k2).Bold().FontSize(8);
-        table.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(4).Text(v2).FontSize(8.5f);
-    }
-
     private static string SanitizeSheetName(string name)
     {
         foreach (var ch in new[] { ':', '\\', '/', '?', '*', '[', ']' })
@@ -554,22 +508,11 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
         {
             switch (je.ValueKind)
             {
-                case JsonValueKind.Number when je.TryGetDecimal(out var dec):
-                    cell.Value = dec;
-                    return;
-                case JsonValueKind.True:
-                    cell.Value = true;
-                    return;
-                case JsonValueKind.False:
-                    cell.Value = false;
-                    return;
-                case JsonValueKind.Null:
-                case JsonValueKind.Undefined:
-                    cell.Value = "";
-                    return;
-                default:
-                    cell.Value = je.ToString();
-                    return;
+                case JsonValueKind.Number when je.TryGetDecimal(out var dec): cell.Value = dec; return;
+                case JsonValueKind.True: cell.Value = true; return;
+                case JsonValueKind.False: cell.Value = false; return;
+                case JsonValueKind.Null or JsonValueKind.Undefined: cell.Value = ""; return;
+                default: cell.Value = je.ToString(); return;
             }
         }
         switch (raw)

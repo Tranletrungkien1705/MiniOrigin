@@ -32,6 +32,28 @@ public class ExportController(IOriginExportService svc) : ControllerBase
         return File(bytes, PdfMime, $"MiniOrigin-Certificate-{id}.pdf");
     }
 
+    [HttpGet("co/{id:int}/certificate.pdf")]
+    public async Task<IActionResult> ExportCoCertificatePdf(int id)
+    {
+        var bytes = await svc.ExportCoCertificatePdfAsync(id);
+        if (bytes == null) return NotFound(new { error = "Không tìm thấy hồ sơ C/O." });
+        return File(bytes, PdfMime, $"MiniOrigin-CO-{id}.pdf");
+    }
+
+    [HttpGet("bi.xlsx")]
+    public async Task<IActionResult> ExportBiExcel()
+    {
+        var bytes = await svc.ExportOriginBiExcelAsync();
+        return File(bytes, XlsxMime, $"MiniOrigin-BI-{DateTime.Now:yyyyMMdd}.xlsx");
+    }
+
+    [HttpGet("bi.pdf")]
+    public async Task<IActionResult> ExportBiPdf()
+    {
+        var bytes = await svc.ExportOriginBiPdfAsync();
+        return File(bytes, PdfMime, $"MiniOrigin-BI-{DateTime.Now:yyyyMMdd}.pdf");
+    }
+
     [HttpPost("table.xlsx")]
     public IActionResult ExportTableExcel([FromBody] TableExportRequest req)
     {
