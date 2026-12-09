@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { api, fmtDate, fmtDateTime, fmtUsd, CO_STATUSES, BIZ_STEPS, parseKde } from '../api'
 import { Icon, Badge, Flash, Field, Modal, Drawer, Pager } from '../components/Ui'
+import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 /* ── C/O Form E / Form D Certificate Workflow ────────────────────────────── */
 export function CoCertificates() {
@@ -27,6 +28,22 @@ export function CoCertificates() {
 
   const rows = data.items || []
   const counts = CO_STATUSES.map(st => ({ ...st, count: allCos.filter(c => c.status === st.value).length }))
+
+  useVinaPageExport({
+    title: 'Hồ sơ Chứng nhận Xuất xứ C/O (Form E / Form D / RCEP)',
+    onExportExcel: () => api.exportTableExcel({
+      title: 'Danh sách Hồ sơ C/O Form E / Form D',
+      fileName: 'MiniOrigin-CO.xlsx',
+      headers: ['Số C/O', 'Form', 'FTA', 'Lô', 'Sản phẩm', 'HS Code', 'FOB ($)', 'VNM ($)', 'RVC %', 'Tiết kiệm thuế ($)', 'Trạng thái'],
+      rows: rows.map(c => [c.coNumber, c.formType, c.ftaCode, c.lotCode, c.productName, c.hsCode, c.fobTotalValue, c.vnmTotalValue, c.calculatedRvcPct, c.dutySavedAmount, c.statusText])
+    }),
+    onExportPdf: () => api.exportTablePdf({
+      title: 'DANH SÁCH CHỨNG NHẬN XUẤT XỨ C/O',
+      fileName: 'MiniOrigin-CO.pdf',
+      headers: ['Số C/O', 'Form', 'Mã lô', 'HS Code', 'FOB ($)', 'RVC %', 'Tiết kiệm ($)', 'Trạng thái'],
+      rows: rows.map(c => [c.coNumber, c.formType, c.lotCode, c.hsCode, fmtUsd(c.fobTotalValue), `${c.calculatedRvcPct}%`, fmtUsd(c.dutySavedAmount), c.statusText])
+    })
+  }, [rows])
 
   const removeCo = async (e, id, num) => {
     e.stopPropagation()
@@ -59,22 +76,6 @@ export function CoCertificates() {
             <div className="muted">Workflow chuẩn: Draft → Xác minh HS Code → Tính RVC (&ge;40%) → Phê duyệt → Cấp số C/O & In PDF</div>
           </div>
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTableExcel({
-              title: 'Danh sach Ho so C/O Form E / Form D',
-              fileName: 'MiniOrigin-CO.xlsx',
-              headers: ['Số C/O', 'Form', 'FTA', 'Lô', 'Sản phẩm', 'HS Code', 'FOB ($)', 'VNM ($)', 'RVC %', 'Tiết kiệm thuế ($)', 'Trạng thái'],
-              rows: rows.map(c => [c.coNumber, c.formType, c.ftaCode, c.lotCode, c.productName, c.hsCode, c.fobTotalValue, c.vnmTotalValue, c.calculatedRvcPct, c.dutySavedAmount, c.statusText])
-            }).catch(e => setMsg({ ok: false, text: e.message }))}>
-              <Icon name="file" size={14} /> Xuất Excel (.xlsx)
-            </button>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
-              title: 'DANH SÁCH CHỨNG NHẬN XUẤT XỨ C/O',
-              fileName: 'MiniOrigin-CO.pdf',
-              headers: ['Số C/O', 'Form', 'Mã lô', 'HS Code', 'FOB ($)', 'RVC %', 'Tiết kiệm ($)', 'Trạng thái'],
-              rows: rows.map(c => [c.coNumber, c.formType, c.lotCode, c.hsCode, fmtUsd(c.fobTotalValue), `${c.calculatedRvcPct}%`, fmtUsd(c.dutySavedAmount), c.statusText])
-            }).catch(e => setMsg({ ok: false, text: e.message }))}>
-              <Icon name="printer" size={14} /> In / Tải PDF
-            </button>
             <button type="button" className="btn sm" onClick={() => setShowCreate(true)}><Icon name="plus" size={14} /> Lập hồ sơ C/O</button>
           </div>
         </div>
@@ -458,6 +459,22 @@ export function EpcisTimeline() {
   const rows = data.items || []
   const pipelineSteps = ['Commissioning', 'Packing', 'Shipping', 'Customs', 'Receiving']
 
+  useVinaPageExport({
+    title: 'Nhật ký Chuỗi Sự kiện EPCIS 2.0 (Hash Chain)',
+    onExportExcel: () => api.exportTableExcel({
+      title: 'Nhật ký Sự kiện EPCIS CTE',
+      fileName: 'MiniOrigin-EPCIS.xlsx',
+      headers: ['Mã lô', 'Sản phẩm', 'BizStep', 'Sự kiện CTE', 'Địa điểm GLN', 'Thời gian', 'Người thực hiện', 'SHA256 Hash'],
+      rows: rows.map(e => [e.lotCode, e.productName, e.bizStep, e.cteName, e.gln, fmtDateTime(e.eventTime), e.operator || '', e.eventHash || ''])
+    }),
+    onExportPdf: () => api.exportTablePdf({
+      title: 'NHẬT KÝ CHUỖI SỰ KIỆN EPCIS 2.0 (HASH CHAIN)',
+      fileName: 'MiniOrigin-EPCIS.pdf',
+      headers: ['Mã lô', 'BizStep', 'Sự kiện CTE', 'Địa điểm GLN', 'Thời gian', 'Người thực hiện'],
+      rows: rows.map(e => [e.lotCode, e.bizStep, e.cteName, e.gln || '—', fmtDateTime(e.eventTime), e.operator || '—'])
+    })
+  }, [rows])
+
   return (
     <>
       <Flash msg={msg} />
@@ -479,12 +496,6 @@ export function EpcisTimeline() {
             <div className="muted">Theo dõi toàn bộ điểm kiểm soát CTE từ Commissioning &rarr; Packing &rarr; Shipping &rarr; Customs &rarr; Receiving</div>
           </div>
           <div className="row">
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTableExcel({
-              title: 'Nhat ky Su kien EPCIS CTE',
-              fileName: 'MiniOrigin-EPCIS.xlsx',
-              headers: ['Mã lô', 'Sản phẩm', 'BizStep', 'Sự kiện CTE', 'Địa điểm GLN', 'Thời gian', 'Người thực hiện', 'SHA256 Hash'],
-              rows: rows.map(e => [e.lotCode, e.productName, e.bizStep, e.cteName, e.gln, fmtDateTime(e.eventTime), e.operator || '', e.eventHash || ''])
-            }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="file" size={14} /> Xuất Excel (.xlsx)</button>
             <button type="button" className="btn sm" onClick={() => setShowAdd(true)}><Icon name="plus" size={14} /> Ghi sự kiện EPCIS</button>
           </div>
         </div>
@@ -607,6 +618,12 @@ export function OriginBi() {
   const [err, setErr] = useState('')
   useEffect(() => { api.originBi().then(r => setBi(r.data)).catch(e => setErr(e.message)) }, [])
 
+  useVinaPageExport({
+    title: 'Báo cáo Tiết kiệm Thuế & Độ nhạy RVC (BI)',
+    onExportExcel: () => api.exportBiExcel(),
+    onExportPdf: () => api.exportBiPdf()
+  }, [])
+
   if (err) return <Flash msg={{ ok: false, text: err }} />
   if (!bi) return <div className="card muted">Đang tổng hợp báo cáo tuân thủ xuất xứ BI…</div>
 
@@ -651,10 +668,6 @@ export function OriginBi() {
         <div className="card">
           <div className="card-header">
             <h2 className="card-title">Phễu chuyển đổi hồ sơ C/O (Funnel)</h2>
-            <div className="row">
-              <button type="button" className="btn ghost xs" onClick={() => api.exportBiExcel().catch(e => alert(e.message))}><Icon name="file" size={13} /> Excel BI</button>
-              <button type="button" className="btn ghost xs" onClick={() => api.exportBiPdf().catch(e => alert(e.message))}><Icon name="printer" size={13} /> PDF BI</button>
-            </div>
           </div>
           <svg viewBox="0 0 460 190" style={{ width: '100%', height: 190 }}>
             {(bi.coFunnel || []).slice(0, 6).map((x, i) => {

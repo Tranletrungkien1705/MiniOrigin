@@ -1,13 +1,19 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using MiniOrigin.Data;
 using MiniOrigin.Models;
 using MiniOrigin.Services;
 using Serilog;
+using VinaCore.Core.Auth;
 using VinaCore.Core.Consent;
 using VinaCore.Core.Copilot;
 
+JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
 LowMemPdfWriter.EnsureFontResolver();
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 FleetObs.ConfigureLogger("miniorigin");
@@ -28,6 +34,33 @@ builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IOriginService, OriginService>();
 builder.Services.AddScoped<IOriginExportService, OriginExportService>();
 builder.Services.AddMiniOriginVinaPlatform(conn);
+builder.Services.AddHttpClient();
+var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
+var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "service-secret-demo";
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
+{
+    o.Authority = ssoAuthority;
+    o.RequireHttpsMetadata = ssoAuthority.StartsWith("https");
+    o.TokenValidationParameters = new TokenValidationParameters
+    {
+        ValidateIssuer = true,
+        ValidIssuer = ssoAuthority,
+        ValidateAudience = false,
+        ValidateLifetime = true,
+        NameClaimType = "name",
+        RoleClaimType = "role"
+    };
+    o.Events = new JwtBearerEvents
+    {
+        OnMessageReceived = ctx =>
+        {
+            if (string.IsNullOrEmpty(ctx.Token) && ctx.Request.Cookies.TryGetValue("vc_access_token", out var cookieToken))
+                ctx.Token = cookieToken;
+            return Task.CompletedTask;
+        }
+    };
+});
+builder.Services.AddAuthorization();
 builder.Services.AddSingleton<StartupSeedState>();
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
@@ -76,13 +109,31 @@ else
 }
 
 app.UseFleetObs();
-FleetObs.ReportLicense(Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com", "miniorigin");
+FleetObs.ReportLicense(ssoAuthority, "miniorigin");
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.Use(async (ctx, next) =>
 {
-    if (ctx.Request.Path.StartsWithSegments("/api"))
+    if (ctx.Request.Path.StartsWithSegments("/api") && !ctx.Request.Path.StartsWithSegments("/api/auth"))
         await seedState.WaitReadyAsync(ctx.RequestAborted);
     await next();
+});
+
+app.MapGet("/api/whoami", (ClaimsPrincipal u) => Results.Ok(new
+{
+    app = "miniorigin",
+    sub = u.FindFirst("sub")?.Value,
+    name = u.Identity?.Name ?? u.FindFirst("name")?.Value,
+    email = u.FindFirst("email")?.Value,
+    tenant = u.FindFirst("tenant")?.Value,
+    roles = u.FindAll("role").Select(c => c.Value)
+})).RequireAuthorization();
+
+app.MapVinaSsoAuthEndpoints(o =>
+{
+    o.Authority = ssoAuthority;
+    o.LegacyPasswordClientSecret = ssoClientSecret;
 });
 
 app.Use(async (ctx, next) =>

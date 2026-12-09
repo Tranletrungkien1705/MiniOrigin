@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, fmtDateTime, fmtUsd, GLNTYPES } from '../api'
 import { Icon, Badge, Flash, Field, Modal, Drawer, QrImg, Pager } from '../components/Ui'
+import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 /* ── Products & BOM Master ────────────────────────────────────────────────── */
 export function Products() {
@@ -23,6 +24,22 @@ export function Products() {
 
   const rows = data.items || []
 
+  useVinaPageExport({
+    title: 'Danh mục Sản phẩm & Định mức NVL (BOM RVC)',
+    onExportExcel: () => api.exportTableExcel({
+      title: 'Danh mục Sản phẩm GS1 & BOM',
+      fileName: 'MiniOrigin-Products.xlsx',
+      headers: ['Mã SP', 'GTIN-14', 'Tên sản phẩm', 'HS Code', 'Nhóm', 'ĐVT', 'FOB ($)', 'Quy tắc xuất xứ'],
+      rows: rows.map(p => [p.code, p.gtin14 || '', p.name, p.hsCode || '', p.category, p.unit || '', p.fobUnitPrice, p.defaultOriginRule])
+    }),
+    onExportPdf: () => api.exportTablePdf({
+      title: 'DANH MỤC SẢN PHẨM TRUY XUẤT GS1',
+      fileName: 'MiniOrigin-Products.pdf',
+      headers: ['Mã SP', 'Tên sản phẩm', 'HS Code', 'ĐVT', 'FOB ($)', 'Quy tắc'],
+      rows: rows.map(p => [p.code, p.name, p.hsCode || '—', p.unit || '—', fmtUsd(p.fobUnitPrice), p.defaultOriginRule])
+    })
+  }, [rows])
+
   const del = async (e, id, name) => {
     e.stopPropagation()
     if (!confirm(`Xóa sản phẩm ${name}?`)) return
@@ -43,18 +60,6 @@ export function Products() {
             <div className="muted">Quản lý GTIN-14, HS Code, Quy tắc xuất xứ (PSR) và tỷ trọng NVL đầu vào VOM/VNM</div>
           </div>
           <div className="row">
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTableExcel({
-              title: 'Danh muc San pham GS1',
-              fileName: 'MiniOrigin-Products.xlsx',
-              headers: ['Mã SP', 'GTIN-14', 'Tên sản phẩm', 'HS Code', 'Nhóm', 'ĐVT', 'FOB ($)', 'Quy tắc xuất xứ'],
-              rows: rows.map(p => [p.code, p.gtin14 || '', p.name, p.hsCode || '', p.category, p.unit || '', p.fobUnitPrice, p.defaultOriginRule])
-            }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="file" size={14} /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
-              title: 'DANH MỤC SẢN PHẨM TRUY XUẤT GS1',
-              fileName: 'MiniOrigin-Products.pdf',
-              headers: ['Mã SP', 'Tên sản phẩm', 'HS Code', 'ĐVT', 'FOB ($)', 'Quy tắc'],
-              rows: rows.map(p => [p.code, p.name, p.hsCode || '—', p.unit || '—', fmtUsd(p.fobUnitPrice), p.defaultOriginRule])
-            }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="printer" size={14} /> In / Tải PDF</button>
             <button type="button" className="btn sm" onClick={() => setShowCreate(true)}><Icon name="plus" size={14} /> Thêm sản phẩm</button>
           </div>
         </div>
@@ -240,6 +245,22 @@ export function Glns() {
 
   const rows = data.items || []
 
+  useVinaPageExport({
+    title: 'Danh sách Địa điểm chuẩn GS1 (GLN-13)',
+    onExportExcel: () => api.exportTableExcel({
+      title: 'Danh sách Địa điểm GLN-13',
+      fileName: 'MiniOrigin-GLN.xlsx',
+      headers: ['Mã GLN-13', 'Tên địa điểm', 'Phân loại', 'Tỉnh/TP', 'Quốc gia', 'Chuẩn', 'Địa chỉ'],
+      rows: rows.map(g => [g.code, g.name, g.type, g.provinceCity || '', g.countryCode || 'VN', g.certStandard || '', g.address || ''])
+    }),
+    onExportPdf: () => api.exportTablePdf({
+      title: 'DANH SÁCH ĐỊA ĐIỂM CHUẨN GS1 (GLN)',
+      fileName: 'MiniOrigin-GLN.pdf',
+      headers: ['Mã GLN-13', 'Tên địa điểm', 'Phân loại', 'Tỉnh/TP', 'Địa chỉ'],
+      rows: rows.map(g => [g.code, g.name, g.type, g.provinceCity || '—', g.address || '—'])
+    })
+  }, [rows])
+
   const add = async () => {
     try {
       if (!f.name.trim()) return
@@ -278,20 +299,6 @@ export function Glns() {
       <div className="card">
         <div className="card-header">
           <h2 className="card-title">Danh sách địa điểm GLN</h2>
-          <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTableExcel({
-              title: 'Danh sach Dia diem GLN',
-              fileName: 'MiniOrigin-GLN.xlsx',
-              headers: ['Mã GLN-13', 'Tên địa điểm', 'Phân loại', 'Tỉnh/TP', 'Quốc gia', 'Chuẩn', 'Địa chỉ'],
-              rows: rows.map(g => [g.code, g.name, g.type, g.provinceCity || '', g.countryCode || 'VN', g.certStandard || '', g.address || ''])
-            }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="file" size={14} /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
-              title: 'DANH SÁCH ĐỊA ĐIỂM CHUẨN GS1 (GLN)',
-              fileName: 'MiniOrigin-GLN.pdf',
-              headers: ['Mã GLN-13', 'Tên địa điểm', 'Phân loại', 'Tỉnh/TP', 'Địa chỉ'],
-              rows: rows.map(g => [g.code, g.name, g.type, g.provinceCity || '—', g.address || '—'])
-            }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="printer" size={14} /> In / Tải PDF</button>
-          </div>
         </div>
 
         <div className="filter-bar">
@@ -397,6 +404,22 @@ export function Ctes() {
   useEffect(() => { load(page, pageSize) }, [page, pageSize])
 
   const rows = data.items || []
+
+  useVinaPageExport({
+    title: 'Chuẩn Sự kiện Trọng yếu (CTE & KDE)',
+    onExportExcel: () => api.exportTableExcel({
+      title: 'Danh sách Chuẩn Sự kiện CTE & Trường dữ liệu KDE',
+      fileName: 'MiniOrigin-CTEs.xlsx',
+      headers: ['Mã CTE', 'Tên sự kiện', 'Loại EPCIS', 'Số trường KDE', 'Trường tiêu biểu'],
+      rows: rows.map(c => [c.code, c.name, c.epcisEventType || 'ObjectEvent', (c.kdes || []).length, (c.kdes || []).map(k => `${k.label} (${k.key})`).join('; ') || '—'])
+    }),
+    onExportPdf: () => api.exportTablePdf({
+      title: 'DANH SÁCH CHUẨN SỰ KIỆN TRỌNG YẾU (CTE & KDE)',
+      fileName: 'MiniOrigin-CTEs.pdf',
+      headers: ['Mã CTE', 'Tên sự kiện', 'Loại EPCIS', 'Số KDE', 'Trường tiêu biểu'],
+      rows: rows.map(c => [c.code, c.name, c.epcisEventType || 'ObjectEvent', (c.kdes || []).length, (c.kdes || []).slice(0, 3).map(k => k.label).join(', ') || '—'])
+    })
+  }, [rows])
 
   const add = async () => {
     try {
@@ -560,6 +583,40 @@ export function FtasHs() {
   }
   useEffect(() => { load(page, pageSize) }, [page, pageSize, tab, lookupFta])
 
+  const ftaRows = ftaData.items || []
+  const hsRows = hsData.items || []
+  useVinaPageExport(tab === 'ftas'
+    ? {
+        title: 'Danh sách Hiệp định FTA & Ngưỡng RVC',
+        onExportExcel: () => api.exportTableExcel({
+          title: 'Danh sách Hiệp định Thương mại Tự do (FTA)',
+          fileName: 'MiniOrigin-FTA.xlsx',
+          headers: ['Mã FTA', 'Tên Hiệp định', 'Form C/O', 'RVC %', 'De Minimis %', 'Hiệu lực (tháng)', 'Thành viên'],
+          rows: ftaRows.map(f => [f.code, f.name, f.coFormName, f.defaultRvcThresholdPct, f.deMinimisPct, f.coValidityMonths, f.memberCountries])
+        }),
+        onExportPdf: () => api.exportTablePdf({
+          title: 'DANH SÁCH HIỆP ĐỊNH FTA & MẪU C/O',
+          fileName: 'MiniOrigin-FTA.pdf',
+          headers: ['Mã FTA', 'Tên Hiệp định', 'Form', 'RVC %', 'Hiệu lực', 'Thành viên'],
+          rows: ftaRows.map(f => [f.code, f.name, f.coFormName, `${f.defaultRvcThresholdPct}%`, `${f.coValidityMonths} th`, f.memberCountries])
+        })
+      }
+    : {
+        title: 'Biểu thuế HS Code Đa FTA & Quy tắc PSR',
+        onExportExcel: () => api.exportTableExcel({
+          title: 'Biểu thuế HS Code & Hạn ngạch Thuế quan FTA',
+          fileName: 'MiniOrigin-HS-Tariff.xlsx',
+          headers: ['HS Code', 'Mô tả', 'MFN %', 'ATIGA %', 'ACFTA %', 'AKFTA %', 'EVFTA %', 'PSR', 'Hạn ngạch TRQ', 'Kiểm tra CN'],
+          rows: hsRows.map(h => [h.hsCode, h.descriptionVi, h.mfnTaxRatePct, h.atigaTaxPct, h.acftaTaxPct, h.akftaTaxPct, h.evftaTaxPct, h.psrRule, h.hasTariffQuota ? `${h.quotaUsedTon}/${h.quotaVolumeTon}t` : 'Không', h.importControlNote || ''])
+        }),
+        onExportPdf: () => api.exportTablePdf({
+          title: 'BIỂU THUẾ HS CODE ĐA FTA & HẠN NGẠCH',
+          fileName: 'MiniOrigin-HS-Tariff.pdf',
+          headers: ['HS Code', 'Mô tả', 'MFN', 'ATIGA', 'ACFTA', 'AKFTA', 'EVFTA', 'PSR'],
+          rows: hsRows.map(h => [h.hsCode, h.descriptionVi, `${h.mfnTaxRatePct}%`, `${h.atigaTaxPct}%`, `${h.acftaTaxPct}%`, `${h.akftaTaxPct}%`, `${h.evftaTaxPct}%`, h.psrRule])
+        })
+      }, [tab, ftaRows, hsRows])
+
   return (
     <>
       <Flash msg={msg} />
@@ -587,18 +644,6 @@ export function FtasHs() {
           <div className="card">
             <div className="card-header">
               <h2 className="card-title">Danh sách Hiệp định Thương mại Tự do (FTA)</h2>
-              <div className="row" style={{ gap: 8 }}>
-                <button type="button" className="btn ghost sm" onClick={() => api.exportTableExcel({
-                  title: 'Danh sach Hiep dinh FTA', fileName: 'MiniOrigin-FTA.xlsx',
-                  headers: ['Mã FTA', 'Tên Hiệp định', 'Form C/O', 'RVC %', 'De Minimis %', 'Hiệu lực (tháng)', 'Thành viên'],
-                  rows: (ftaData.items || []).map(f => [f.code, f.name, f.coFormName, f.defaultRvcThresholdPct, f.deMinimisPct, f.coValidityMonths, f.memberCountries])
-                }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="file" size={14} /> Xuất Excel (.xlsx)</button>
-                <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
-                  title: 'DANH SÁCH HIỆP ĐỊNH FTA & MẪU C/O', fileName: 'MiniOrigin-FTA.pdf',
-                  headers: ['Mã FTA', 'Tên Hiệp định', 'Form', 'RVC %', 'Hiệu lực', 'Thành viên'],
-                  rows: (ftaData.items || []).map(f => [f.code, f.name, f.coFormName, `${f.defaultRvcThresholdPct}%`, `${f.coValidityMonths} th`, f.memberCountries])
-                }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="printer" size={14} /> In / Tải PDF</button>
-              </div>
             </div>
             <div className="table-wrap">
               <table>
@@ -645,18 +690,6 @@ export function FtasHs() {
           <div className="card">
             <div className="card-header">
               <h2 className="card-title">Bảng mã HS Code, Biểu thuế Đa FTA & Hạn ngạch Thuế quan (TRQ)</h2>
-              <div className="row" style={{ gap: 8 }}>
-                <button type="button" className="btn ghost sm" onClick={() => api.exportTableExcel({
-                  title: 'Bieu thue HS Code & Han ngach FTA', fileName: 'MiniOrigin-HS-Tariff.xlsx',
-                  headers: ['HS Code', 'Mô tả', 'MFN %', 'ATIGA %', 'ACFTA %', 'AKFTA %', 'EVFTA %', 'PSR', 'Hạn ngạch TRQ', 'Kiểm tra CN'],
-                  rows: (hsData.items || []).map(h => [h.hsCode, h.descriptionVi, h.mfnTaxRatePct, h.atigaTaxPct, h.acftaTaxPct, h.akftaTaxPct, h.evftaTaxPct, h.psrRule, h.hasTariffQuota ? `${h.quotaUsedTon}/${h.quotaVolumeTon}t` : 'Không', h.importControlNote || ''])
-                }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="file" size={14} /> Xuất Excel (.xlsx)</button>
-                <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
-                  title: 'BIỂU THUẾ HS CODE ĐA FTA & HẠN NGẠCH', fileName: 'MiniOrigin-HS-Tariff.pdf',
-                  headers: ['HS Code', 'Mô tả', 'MFN', 'ATIGA', 'ACFTA', 'AKFTA', 'EVFTA', 'PSR'],
-                  rows: (hsData.items || []).map(h => [h.hsCode, h.descriptionVi, `${h.mfnTaxRatePct}%`, `${h.atigaTaxPct}%`, `${h.acftaTaxPct}%`, `${h.akftaTaxPct}%`, `${h.evftaTaxPct}%`, h.psrRule])
-                }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="printer" size={14} /> In / Tải PDF</button>
-              </div>
             </div>
             <div className="filter-bar">
               <div className="f-item"><label>Tìm HS Code / Mô tả hàng</label><input placeholder="Tìm HS Code / mô tả..." value={hsQ} onChange={e => setHsQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && load(1, pageSize)} /></div>
@@ -726,6 +759,23 @@ export function Orgs({ onSwitched }) {
     setData(r.data)
   }
   useEffect(() => { load(page, pageSize) }, [page, pageSize])
+
+  const orgRows = data.items || []
+  useVinaPageExport({
+    title: 'Quản trị Tổ chức & Multi-Tenant',
+    onExportExcel: () => api.exportTableExcel({
+      title: 'Danh sách Tổ chức Xuất khẩu (Multi-Tenant)',
+      fileName: 'MiniOrigin-Orgs.xlsx',
+      headers: ['Mã Org', 'Tên doanh nghiệp', 'MST', 'Mã Exporter ECOSYS', 'API Key', 'Trạng thái', 'Hiện tại'],
+      rows: orgRows.map(o => [o.code || 'DEFAULT', o.name, o.taxCode || '—', o.exporterRegNo || '—', o.apiKeyMasked || '—', o.isActive ? 'Hoạt động' : 'Tạm khóa', o.current ? 'Đang chọn' : ''])
+    }),
+    onExportPdf: () => api.exportTablePdf({
+      title: 'DANH SÁCH PHÁP NHÂN / TỔ CHỨC XUẤT KHẨU',
+      fileName: 'MiniOrigin-Orgs.pdf',
+      headers: ['Mã Org', 'Tên doanh nghiệp', 'MST / ECOSYS', 'Trạng thái', 'Hiện tại'],
+      rows: orgRows.map(o => [o.code || 'DEFAULT', o.name, `${o.taxCode || '—'} · ${o.exporterRegNo || '—'}`, o.isActive ? 'Hoạt động' : 'Tạm khóa', o.current ? 'Đang dùng' : '—'])
+    })
+  }, [orgRows])
 
   const switchTo = async (id) => {
     try {
@@ -866,6 +916,69 @@ export function Trace() {
   }, [routeCode, searchParams])
 
   const activeLot = lots.find(l => l.code === res?.code)
+
+  const flattenTraceRows = (root) => {
+    if (!root) return []
+    const out = []
+    const walk = (node, level) => {
+      const prefix = level === 0 ? 'Thành phẩm' : `NVL cấp ${level}`
+      if (node.events && node.events.length > 0) {
+        node.events.forEach(e => {
+          out.push([
+            node.code,
+            node.product,
+            prefix,
+            node.hsCode || '—',
+            node.recalled ? 'THU HỒI' : node.status,
+            e.cte,
+            e.bizStep || '—',
+            e.gln || node.origin || '—',
+            fmtDateTime(e.when),
+            e.hash || '—'
+          ])
+        })
+      } else {
+        out.push([
+          node.code,
+          node.product,
+          prefix,
+          node.hsCode || '—',
+          node.recalled ? 'THU HỒI' : node.status,
+          'Chưa có sự kiện',
+          '—',
+          node.origin || '—',
+          '—',
+          '—'
+        ])
+      }
+      ;(node.parents || []).forEach(p => walk(p, level + 1))
+    }
+    walk(root, 0)
+    return out
+  }
+
+  useVinaPageExport({
+    title: res ? `Truy hồi Phả hệ Lô ${res.code}` : 'Truy hồi Xuôi/Ngược & Khóa Lô Recall',
+    onExportExcel: res
+      ? () => api.exportTableExcel({
+          title: `Truy hồi Phả hệ Lô ${res.code} (${res.product})`,
+          fileName: `MiniOrigin-Trace-${res.code}.xlsx`,
+          headers: ['Mã lô', 'Sản phẩm', 'Cấp phả hệ', 'HS Code', 'Trạng thái', 'Sự kiện CTE', 'BizStep', 'Địa điểm GLN', 'Thời gian', 'SHA-256 Hash'],
+          rows: flattenTraceRows(res)
+        })
+      : null,
+    onExportPdf: activeLot
+      ? () => api.exportLotCertificatePdf(activeLot.id)
+      : res
+        ? () => api.exportTablePdf({
+            title: `TRUY HỒI PHẢ HỆ NGUỒN GỐC — ${res.code}`,
+            fileName: `MiniOrigin-Trace-${res.code}.pdf`,
+            headers: ['Mã lô', 'Sản phẩm', 'Cấp', 'Sự kiện', 'Địa điểm GLN', 'Thời gian'],
+            rows: flattenTraceRows(res).map(r => [r[0], r[1], r[2], r[5], r[7], r[8]])
+          })
+        : null
+  }, [res, activeLot])
+
   const toggleRecall = async (lock) => {
     if (!activeLot) return
     try {
@@ -897,9 +1010,6 @@ export function Trace() {
                   Mở khóa Lô Thu hồi
                 </button>
               )}
-              <button type="button" className="btn ghost sm" onClick={() => api.exportLotCertificatePdf(activeLot.id)}>
-                <Icon name="printer" size={14} /> Chứng nhận PDF
-              </button>
             </div>
           )}
         </div>

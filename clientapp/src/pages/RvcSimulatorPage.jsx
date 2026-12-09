@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, fmtNum, fmtUsd } from '../api'
 import { Icon, Badge, Flash, Field } from '../components/Ui'
+import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 export function RvcSimulatorPage() {
   const nav = useNavigate()
@@ -147,6 +148,80 @@ export function RvcSimulatorPage() {
   useEffect(() => { if (evalReq.productId) runEval(evalReq) }, [evalReq.productId])
   useEffect(() => { if (simReq.productId) runSim(simReq) }, [simReq.productId, simReq.ftaCode, simReq.applyCumulation])
 
+  const mbExportRows = useMemo(() => [
+    ['Lô sản xuất (Mass Balance)', lotDetail?.code || 'Nhập thủ công', lotDetail?.productName || '—', 'Tham chiếu lô'],
+    ['NVL Đầu vào (kg/đv)', fmtNum(mbInput.inputKg), 'Đầu vào', 'Kiểm toán đầu vào'],
+    ['Thành phẩm Ra (kg/đv)', fmtNum(mbInput.outputKg), `Yield ${mbStats.yieldPct}%`, 'Định mức thu hồi'],
+    ['Hao hụt / Phế phẩm', fmtNum(mbInput.scrapKg), `Lệch ${mbStats.diff} (${mbStats.variancePct}%)`, mbStats.balanced ? 'Đạt cân bằng' : 'Cần rà soát'],
+    ['Giá trị VOM (Có xuất xứ)', fmtUsd(mbInput.vomUsd), `Build-Up ${mbStats.rvcBuildUp}%`, 'Nội địa / FTA'],
+    ['Giá trị VNM (Không xuất xứ)', fmtUsd(mbInput.vnmUsd), 'Ngoài khối FTA', 'NVL nhập khẩu'],
+    ['Tổng FOB lô ($)', fmtUsd(mbInput.fobUsd), `Build-Down ${mbStats.rvcBuildDown}%`, `Ngưỡng >=40%`],
+    ['Kết luận Kỹ thuật (B3)', mbStats.qualified && mbStats.balanced ? 'ĐỦ ĐIỀU KIỆN NỘP C/O' : 'CẦN BỔ SUNG / TĂNG VOM', `Lô cha: ${(lotDetail?.parents || []).length}`, mbStats.qualified ? 'ĐẠT RVC' : 'CHƯA ĐẠT']
+  ], [mbInput, mbStats, lotDetail])
+
+  useVinaPageExport(
+    tab === 'multi-fta'
+      ? {
+          title: 'Đánh giá Quy tắc Xuất xứ Đa FTA (RVC)',
+          onExportExcel: evalRes
+            ? () => api.exportTableExcel({
+                title: `Đánh giá Quy tắc Xuất xứ Đa FTA — ${evalRes.productName}`,
+                fileName: 'MiniOrigin-MultiFTA-RVC.xlsx',
+                headers: ['FTA', 'Form', 'Ngưỡng %', 'FOB ($)', 'VOM ($)', 'VNM ($)', 'Build-Down %', 'Build-Up %', 'CTH', 'Tiêu chí đạt', 'Thuế FTA %', 'Tiết kiệm ($)', 'Kết quả'],
+                rows: (evalRes.evaluations || []).map(x => [x.ftaCode, x.formName, x.thresholdPct, x.fobValue, x.vomValue, x.vnmValue, x.rvcBuildDownPct, x.rvcBuildUpPct, x.cthPassed ? 'Đạt' : 'Không', x.criterionMatched, x.ftaRatePct, x.dutySavedUsd, x.qualified ? 'ĐẠT' : 'KHÔNG ĐẠT'])
+              })
+            : null,
+          onExportPdf: evalRes
+            ? () => api.exportTablePdf({
+                title: `PHÂN TÍCH RVC ĐA FTA — ${evalRes.productName}`,
+                fileName: 'MiniOrigin-MultiFTA-RVC.pdf',
+                headers: ['FTA', 'Form', 'Ngưỡng', 'Build-Down', 'Build-Up', 'CTH', 'Tiêu chí', 'Tiết kiệm ($)', 'Đạt'],
+                rows: (evalRes.evaluations || []).map(x => [x.ftaCode, x.formName, `${x.thresholdPct}%`, `${x.rvcBuildDownPct}%`, `${x.rvcBuildUpPct}%`, x.cthPassed ? 'OK' : '—', x.criterionMatched, fmtUsd(x.dutySavedUsd), x.qualified ? 'ĐẠT' : 'KHÔNG'])
+              })
+            : null
+        }
+      : tab === 'cumulation'
+        ? {
+            title: 'Mô phỏng BOM & Cộng gộp Xuất xứ FTA',
+            onExportExcel: simRes?.simulatedResult
+              ? () => api.exportTableExcel({
+                  title: `Mô phỏng Cộng gộp BOM (${simRes.ftaCode}) — ${simRes.productName || ''}`,
+                  fileName: `MiniOrigin-BOM-Cumulation-${simRes.ftaCode}.xlsx`,
+                  headers: ['Thành phần BOM', 'HS Code', 'Nước XX', 'SL', 'Chi phí ($)', 'Trạng thái gốc', `Sau Cộng gộp ${simRes.ftaCode}`, 'RVC sau cộng gộp %'],
+                  rows: (simRes.components || []).length > 0
+                    ? simRes.components.map(c => [c.componentName, c.componentHsCode || '—', c.originCountryCode, c.qtyPerUnit, c.effectiveLineCost, c.baseStatus, c.simulatedStatus, `${simRes.simulatedResult.rvcBuildDownPct}%`])
+                    : [['(Chưa khai báo BOM)', '—', '—', 0, 0, `${simRes.baseResult?.rvcBuildDownPct ?? 0}%`, `${simRes.simulatedResult.rvcBuildDownPct}%`, `${simRes.simulatedResult.rvcBuildDownPct}%`]]
+                })
+              : null,
+            onExportPdf: simRes?.simulatedResult
+              ? () => api.exportTablePdf({
+                  title: `MÔ PHỎNG CỘNG GỘP BOM (${simRes.ftaCode}) — RVC ${simRes.simulatedResult.rvcBuildDownPct}%`,
+                  fileName: `MiniOrigin-BOM-Cumulation-${simRes.ftaCode}.pdf`,
+                  headers: ['Thành phần BOM', 'HS', 'Nước XX', 'SL', 'Chi phí ($)', 'Trạng thái gốc', 'Sau Cộng gộp'],
+                  rows: (simRes.components || []).length > 0
+                    ? simRes.components.map(c => [c.componentName, c.componentHsCode || '—', c.originCountryCode, c.qtyPerUnit, fmtUsd(c.effectiveLineCost), c.baseStatus, c.simulatedStatus])
+                    : [['Chưa có dòng BOM chi tiết', '—', simRes.ftaCode, 0, '$0.00', `${simRes.baseResult?.rvcBuildDownPct ?? 0}%`, `${simRes.simulatedResult.rvcBuildDownPct}%`]]
+                })
+              : null
+          }
+        : {
+            title: 'Cân bằng Khối lượng & VOM/VNM (B3)',
+            onExportExcel: () => api.exportTableExcel({
+              title: 'Bảng Cân bằng Khối lượng & Chỉ số RVC VOM/VNM (B3)',
+              fileName: 'MiniOrigin-Mass-Balance.xlsx',
+              headers: ['Chỉ tiêu', 'Giá trị', 'Tỷ lệ / Diễn giải', 'Đánh giá'],
+              rows: mbExportRows
+            }),
+            onExportPdf: () => api.exportTablePdf({
+              title: 'BÁO CÁO CÂN BẰNG KHỐI LƯỢNG & RVC VOM/VNM',
+              fileName: 'MiniOrigin-Mass-Balance.pdf',
+              headers: ['Chỉ tiêu', 'Giá trị', 'Tỷ lệ / Diễn giải', 'Đánh giá'],
+              rows: mbExportRows
+            })
+          },
+    [tab, evalRes, simRes, mbExportRows]
+  )
+
   const createDraftCo = async (ev) => {
     try {
       const prod = products.find(p => p.id === Number(evalReq.productId))
@@ -176,22 +251,6 @@ export function RvcSimulatorPage() {
             <div className="muted">So sánh ATIGA (Form D), ACFTA (Form E), AKFTA (Form AK), EVFTA (EUR.1) · Build-Down / Build-Up / CTH / De Minimis</div>
           </div>
           <div className="row" style={{ gap: 8 }}>
-            {evalRes && (
-              <>
-                <button type="button" className="btn ghost sm" onClick={() => api.exportTableExcel({
-                  title: 'Danh gia Quy tac Xuat xu Da FTA',
-                  fileName: 'MiniOrigin-MultiFTA-RVC.xlsx',
-                  headers: ['FTA', 'Form', 'Ngưỡng %', 'FOB ($)', 'VOM ($)', 'VNM ($)', 'Build-Down %', 'Build-Up %', 'CTH', 'Tiêu chí đạt', 'Thuế FTA %', 'Tiết kiệm ($)', 'Kết quả'],
-                  rows: (evalRes.evaluations || []).map(x => [x.ftaCode, x.formName, x.thresholdPct, x.fobValue, x.vomValue, x.vnmValue, x.rvcBuildDownPct, x.rvcBuildUpPct, x.cthPassed ? 'Đạt' : 'Không', x.criterionMatched, x.ftaRatePct, x.dutySavedUsd, x.qualified ? 'ĐẠT' : 'KHÔNG ĐẠT'])
-                }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="file" size={14} /> Xuất Excel (.xlsx)</button>
-                <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
-                  title: `PHÂN TÍCH RVC ĐA FTA — ${evalRes.productName}`,
-                  fileName: 'MiniOrigin-MultiFTA-RVC.pdf',
-                  headers: ['FTA', 'Form', 'Ngưỡng', 'Build-Down', 'Build-Up', 'CTH', 'Tiêu chí', 'Tiết kiệm ($)', 'Đạt'],
-                  rows: (evalRes.evaluations || []).map(x => [x.ftaCode, x.formName, `${x.thresholdPct}%`, `${x.rvcBuildDownPct}%`, `${x.rvcBuildUpPct}%`, x.cthPassed ? 'OK' : '—', x.criterionMatched, fmtUsd(x.dutySavedUsd), x.qualified ? 'ĐẠT' : 'KHÔNG'])
-                }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="printer" size={14} /> In / Tải PDF</button>
-              </>
-            )}
             <button type="button" className="btn sm" onClick={() => nav('/co-certificates')}><Icon name="cert" size={14} /> Mở Hồ sơ C/O</button>
           </div>
         </div>

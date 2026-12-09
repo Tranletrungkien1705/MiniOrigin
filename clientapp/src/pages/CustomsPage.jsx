@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { api, fmtDate, fmtUsd } from '../api'
 import { Icon, Badge, Flash, Field, Modal, Pager } from '../components/Ui'
+import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 export function CustomsPage() {
   const [data, setData] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
@@ -30,6 +31,22 @@ export function CustomsPage() {
   useEffect(() => { load(page, pageSize) }, [page, pageSize, channel, debtStatus])
 
   const rows = data.items || []
+
+  useVinaPageExport({
+    title: 'Quản lý Tờ khai Hải quan VNACCS & Nợ C/O (30 ngày)',
+    onExportExcel: () => api.exportTableExcel({
+      title: 'Danh sách Tờ khai Hải quan VNACCS & Nợ C/O',
+      fileName: 'MiniOrigin-Customs-VNACCS.xlsx',
+      headers: ['Số tờ khai', 'Cửa khẩu / Cảng', 'Luồng', 'HS Code', 'Hàng hóa', 'Số C/O', 'FOB ($)', 'Thuế MFN ($)', 'Thuế FTA ($)', 'Tiết kiệm ($)', 'Nợ C/O', 'Hạn chót'],
+      rows: rows.map(d => [d.declNo, d.portName, d.channelColor, d.hsCode, d.productSummary, d.coNumber || '', d.fobValueUsd, d.mfnDutyUsd, d.ftaDutyUsd, d.dutySavedUsd, d.coDebtStatus, fmtDate(d.coDueDate)])
+    }),
+    onExportPdf: () => api.exportTablePdf({
+      title: 'THEO DÕI TỜ KHAI HẢI QUAN VNACCS & NỢ C/O',
+      fileName: 'MiniOrigin-Customs-VNACCS.pdf',
+      headers: ['Số tờ khai', 'Cửa khẩu', 'Luồng', 'HS Code', 'Số C/O', 'FOB ($)', 'Tiết kiệm ($)', 'Tình trạng C/O'],
+      rows: rows.map(d => [d.declNo, d.portName, d.channelColor, d.hsCode, d.coNumber || '—', fmtUsd(d.fobValueUsd), fmtUsd(d.dutySavedUsd), d.coDebtStatus])
+    })
+  }, [rows])
   const greenCnt = allRows.filter(x => x.channelColor === 'Green').length
   const yellowCnt = allRows.filter(x => x.channelColor === 'Yellow').length
   const redCnt = allRows.filter(x => x.channelColor === 'Red').length
@@ -97,18 +114,6 @@ export function CustomsPage() {
             <div className="muted">Theo dõi phân luồng Xanh/Vàng/Đỏ, thời hạn nộp bổ sung C/O theo TT 33/2023/TT-BTC & rủi ro truy thu thuế MFN</div>
           </div>
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTableExcel({
-              title: 'Danh sach To khai Hai quan VNACCS',
-              fileName: 'MiniOrigin-Customs-VNACCS.xlsx',
-              headers: ['Số tờ khai', 'Cửa khẩu / Cảng', 'Luồng', 'HS Code', 'Hàng hóa', 'Số C/O', 'FOB ($)', 'Thuế MFN ($)', 'Thuế FTA ($)', 'Tiết kiệm ($)', 'Nợ C/O', 'Hạn chót'],
-              rows: rows.map(d => [d.declNo, d.portName, d.channelColor, d.hsCode, d.productSummary, d.coNumber || '', d.fobValueUsd, d.mfnDutyUsd, d.ftaDutyUsd, d.dutySavedUsd, d.coDebtStatus, fmtDate(d.coDueDate)])
-            }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="file" size={14} /> Xuất Excel (.xlsx)</button>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
-              title: 'THEO DÕI TỜ KHAI HẢI QUAN VNACCS & NỢ C/O',
-              fileName: 'MiniOrigin-Customs-VNACCS.pdf',
-              headers: ['Số tờ khai', 'Cửa khẩu', 'Luồng', 'HS Code', 'Số C/O', 'FOB ($)', 'Tiết kiệm ($)', 'Tình trạng C/O'],
-              rows: rows.map(d => [d.declNo, d.portName, d.channelColor, d.hsCode, d.coNumber || '—', fmtUsd(d.fobValueUsd), fmtUsd(d.dutySavedUsd), d.coDebtStatus])
-            }).catch(e => setMsg({ ok: false, text: e.message }))}><Icon name="printer" size={14} /> In / Tải PDF</button>
             <button type="button" className="btn sm" onClick={() => setEditing({ id: null, declNo: '', portName: 'Cảng Cát Lái — Terminal B', channelColor: 'Yellow', coCertificateId: '', coNumber: '', hsCode: '9405.21.90', productSummary: '', fobValueUsd: 15000, mfnDutyUsd: 2250, ftaDutyUsd: 0, dutySavedUsd: 2250, coDebtStatus: 'PendingCO', notes: '' })}>
               <Icon name="plus" size={14} /> Thêm tờ khai VNACCS
             </button>

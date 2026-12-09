@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, fmtDate, fmtDateTime, fmtUsd, fmtNum, GLNTYPES, LOTSTATUSES, BIZ_STEPS, parseKde } from '../api'
 import { Icon, Badge, Flash, Field, Modal, Drawer, QrImg, Pager } from '../components/Ui'
-import { VinaWorkflowMap } from '../vinacore-ui/index.js'
+import { VinaWorkflowMap, useVinaPageExport } from '../vinacore-ui/index.js'
 
 export function Dashboard() {
   const nav = useNavigate()
@@ -45,6 +45,12 @@ export function Dashboard() {
     const onRefresh = () => load()
     window.addEventListener('miniorigin-refresh', onRefresh)
     return () => window.removeEventListener('miniorigin-refresh', onRefresh)
+  }, [])
+
+  useVinaPageExport({
+    title: 'Tổng quan Luồng C/O FTA & Truy xuất Nguồn gốc',
+    onExportExcel: () => api.exportOriginExcel(),
+    onExportPdf: () => api.exportOriginPdf()
   }, [])
 
   if (!d) return <div className="card muted">Đang tải dữ liệu tổng quan…</div>
@@ -278,6 +284,22 @@ export function Lots() {
 
   const rows = data.items || []
 
+  useVinaPageExport({
+    title: 'Quản lý Lô sản xuất & Phả hệ GS1',
+    onExportExcel: () => api.exportTableExcel({
+      title: 'Danh sách Lô sản xuất GS1',
+      fileName: 'MiniOrigin-Lots.xlsx',
+      headers: ['Mã lô', 'Sản phẩm', 'HS Code', 'Xuất xứ (GLN)', 'Số lượng', 'ĐVT', 'FOB/ĐV', 'Sự kiện', 'Trạng thái'],
+      rows: rows.map(l => [l.code, l.productName, l.hsCode || '', l.origin || '—', l.quantity, l.unit || '', l.fobUnitValue, l.events, l.statusText])
+    }),
+    onExportPdf: () => api.exportTablePdf({
+      title: 'DANH SÁCH LÔ SẢN XUẤT TRUY XUẤT GS1',
+      fileName: 'MiniOrigin-Lots.pdf',
+      headers: ['Mã lô', 'Sản phẩm', 'HS Code', 'Xuất xứ (GLN)', 'Số lượng', 'Sự kiện', 'Trạng thái'],
+      rows: rows.map(l => [l.code, l.productName, l.hsCode || '—', l.origin || '—', `${l.quantity} ${l.unit || ''}`, l.events, l.statusText])
+    })
+  }, [rows])
+
   const removeLot = async (e, id, code) => {
     e.stopPropagation()
     if (!confirm(`Xóa lô sản xuất ${code}?`)) return
@@ -295,22 +317,6 @@ export function Lots() {
         <div className="card-header">
           <h1 className="card-title">Quản lý Lô sản xuất & Phả hệ GS1</h1>
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTableExcel({
-              title: 'Danh sach Lo san xuat GS1',
-              fileName: 'MiniOrigin-Lots.xlsx',
-              headers: ['Mã lô', 'Sản phẩm', 'HS Code', 'Xuất xứ (GLN)', 'Số lượng', 'ĐVT', 'FOB/ĐV', 'Sự kiện', 'Trạng thái'],
-              rows: rows.map(l => [l.code, l.productName, l.hsCode || '', l.origin || '—', l.quantity, l.unit || '', l.fobUnitValue, l.events, l.statusText])
-            }).catch(e => setMsg({ ok: false, text: e.message }))}>
-              <Icon name="file" size={14} /> Xuất Excel (.xlsx)
-            </button>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportTablePdf({
-              title: 'DANH SÁCH LÔ SẢN XUẤT TRUY XUẤT GS1',
-              fileName: 'MiniOrigin-Lots.pdf',
-              headers: ['Mã lô', 'Sản phẩm', 'HS Code', 'Xuất xứ (GLN)', 'Số lượng', 'Sự kiện', 'Trạng thái'],
-              rows: rows.map(l => [l.code, l.productName, l.hsCode || '—', l.origin || '—', `${l.quantity} ${l.unit || ''}`, l.events, l.statusText])
-            }).catch(e => setMsg({ ok: false, text: e.message }))}>
-              <Icon name="printer" size={14} /> In / Tải PDF
-            </button>
             <button type="button" className="btn sm" onClick={() => setShowCreate(true)}><Icon name="plus" size={14} /> Tạo lô mới</button>
           </div>
         </div>
