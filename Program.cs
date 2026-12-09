@@ -36,7 +36,44 @@ builder.Services.AddScoped<IOriginExportService, OriginExportService>();
 builder.Services.AddMiniOriginVinaPlatform(conn);
 builder.Services.AddHttpClient();
 var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
-var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "service-secret-demo";
+var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? string.Empty;
+if (string.IsNullOrEmpty(ssoClientSecret))
+    Log.Warning("SSO_CLIENT_SECRET is not set; legacy password SSO flow is disabled.");
+
+static bool IsPublicPath(PathString p) =>
+    !p.StartsWithSegments("/api") ||
+    p.StartsWithSegments("/api/auth") ||
+    p.StartsWithSegments("/api/v1/auth") ||
+    p.StartsWithSegments("/api/v1/consent") ||
+    p.StartsWithSegments("/api/v1/copilot") ||
+    p.StartsWithSegments("/api/verify") ||
+    p.StartsWithSegments("/api/public");
+
+static bool IsPublicRoute(PathString p) =>
+    IsPublicPath(p) || p.StartsWithSegments("/health") || p.StartsWithSegments("/healthz");
+
+var gatePolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
+    .RequireAssertion(c =>
+    {
+        if (c.User.Identity?.IsAuthenticated == true) return true;
+        var http = c.Resource switch
+        {
+            HttpContext h => h,
+            Microsoft.AspNetCore.Mvc.Filters.AuthorizationFilterContext f => f.HttpContext,
+            _ => null
+        };
+        return http != null && IsPublicRoute(http.Request.Path);
+    })
+    .Build();
+
+builder.Services.AddCors(o => o.AddPolicy("MiniOriginCors", p => p
+    .SetIsOriginAllowed(origin =>
+    {
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var u)) return false;
+        if (u.Host == "localhost" || u.Host == "127.0.0.1") return true;
+        return u.Scheme == "https" && u.Host.EndsWith(".onrender.com", StringComparison.OrdinalIgnoreCase);
+    })
+    .AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {
     o.Authority = ssoAuthority;
@@ -60,7 +97,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         }
     };
 });
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(o => o.FallbackPolicy = gatePolicy);
 builder.Services.AddSingleton<StartupSeedState>();
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
@@ -69,7 +106,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
     o.KnownProxies.Clear();
 });
 builder.Services.AddFleetObs();
-builder.Services.AddControllers();
+builder.Services.AddControllers(o => o.Filters.Add(new Microsoft.AspNetCore.Mvc.Authorization.AuthorizeFilter(gatePolicy)));
 
 var app = builder.Build();
 app.UseForwardedHeaders();
@@ -110,8 +147,8 @@ else
 
 app.UseFleetObs();
 FleetObs.ReportLicense(ssoAuthority, "miniorigin");
+app.UseCors("MiniOriginCors");
 app.UseAuthentication();
-app.UseAuthorization();
 
 app.Use(async (ctx, next) =>
 {
@@ -119,6 +156,29 @@ app.Use(async (ctx, next) =>
         await seedState.WaitReadyAsync(ctx.RequestAborted);
     await next();
 });
+
+// API key: header authenticates (must match an active Org); cookie only resolves tenant.
+app.Use(async (ctx, next) =>
+{
+    var headerKey = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
+    var key = headerKey;
+    if (string.IsNullOrWhiteSpace(key)) ctx.Request.Cookies.TryGetValue(TenantContext.CookieName, out key);
+    if (!string.IsNullOrWhiteSpace(key))
+    {
+        using var lookup = app.Services.CreateScope();
+        var ldb = lookup.ServiceProvider.GetRequiredService<AppDbContext>();
+        var org = await ldb.Orgs.FirstOrDefaultAsync(o => o.ApiKey == key && o.IsActive);
+        if (org != null)
+        {
+            ctx.RequestServices.GetRequiredService<ITenantContext>().OrgId = org.Id;
+            if (!string.IsNullOrWhiteSpace(headerKey))
+                ctx.User.AddIdentity(new ClaimsIdentity(new[] { new Claim("org_id", org.Id.ToString()), new Claim("auth_method", "apikey") }, "ApiKey"));
+        }
+    }
+    await next();
+});
+
+app.UseAuthorization();
 
 app.MapGet("/api/whoami", (ClaimsPrincipal u) => Results.Ok(new
 {
@@ -134,20 +194,6 @@ app.MapVinaSsoAuthEndpoints(o =>
 {
     o.Authority = ssoAuthority;
     o.LegacyPasswordClientSecret = ssoClientSecret;
-});
-
-app.Use(async (ctx, next) =>
-{
-    var key = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
-    if (string.IsNullOrWhiteSpace(key)) ctx.Request.Cookies.TryGetValue(TenantContext.CookieName, out key);
-    if (!string.IsNullOrWhiteSpace(key))
-    {
-        using var lookup = app.Services.CreateScope();
-        var ldb = lookup.ServiceProvider.GetRequiredService<AppDbContext>();
-        var org = await ldb.Orgs.FirstOrDefaultAsync(o => o.ApiKey == key && o.IsActive);
-        if (org != null) ctx.RequestServices.GetRequiredService<ITenantContext>().OrgId = org.Id;
-    }
-    await next();
 });
 
 app.UseDefaultFiles();
