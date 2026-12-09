@@ -286,6 +286,21 @@ tbody tr.clickable:hover .row-arrow { color: var(--brand); transform: translateX
 .cmd-item { width: 100%; text-align: left; border: none; background: transparent; padding: 9px 12px; border-radius: 8px; display: flex; align-items: center; justify-content: space-between; cursor: pointer; font-family: inherit; font-size: 13px; color: var(--text); }
 .cmd-item:hover { background: var(--brand-soft); color: var(--brand); }
 
+.vc-nav-group-btn {
+  width: 100%; display: flex; justify-content: space-between; align-items: center;
+  background: transparent; border: 0; cursor: pointer; font-family: inherit; text-align: left;
+}
+.vc-nav-group-btn:hover { color: var(--brand); }
+.vc-sidebar-toggle { min-width: 36px; justify-content: center; }
+.vc-main { transition: all .18s ease; }
+@media (min-width: 1025px) {
+  .vc-sidebar.collapsed {
+    width: 0; min-width: 0; flex: 0 0 0; padding: 0; border: 0; overflow: hidden; opacity: 0; pointer-events: none;
+  }
+}
+@media (max-width: 1024px) {
+  .vc-sidebar-toggle { display: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
