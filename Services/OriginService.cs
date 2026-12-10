@@ -918,7 +918,11 @@ public class OriginService(AppDbContext db) : IOriginService
             TaxCode = o.TaxCode?.Trim(),
             ExporterRegNo = o.ExporterRegNo?.Trim(),
             DefaultCurrency = string.IsNullOrWhiteSpace(o.DefaultCurrency) ? "USD" : o.DefaultCurrency.Trim().ToUpperInvariant(),
-            ApiKey = "origin_" + Guid.NewGuid().ToString("N"),
+            Address = o.Address?.Trim(),
+            LegalRepresentative = o.LegalRepresentative?.Trim(),
+            Phone = o.Phone?.Trim(),
+            Email = o.Email?.Trim(),
+            ApiKey ="origin_" + Guid.NewGuid().ToString("N"),
             IsActive = true
         };
         db.Orgs.Add(org);
@@ -936,6 +940,10 @@ public class OriginService(AppDbContext db) : IOriginService
         ex.TaxCode = o.TaxCode?.Trim();
         ex.ExporterRegNo = o.ExporterRegNo?.Trim();
         ex.DefaultCurrency = string.IsNullOrWhiteSpace(o.DefaultCurrency) ? ex.DefaultCurrency : o.DefaultCurrency.Trim().ToUpperInvariant();
+        ex.Address = o.Address?.Trim();
+        ex.LegalRepresentative = o.LegalRepresentative?.Trim();
+        ex.Phone = o.Phone?.Trim();
+        ex.Email = o.Email?.Trim();
         ex.IsActive = o.IsActive;
         await db.SaveChangesAsync();
         return (true, "Đã cập nhật tổ chức.", ex);

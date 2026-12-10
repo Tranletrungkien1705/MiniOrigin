@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { Icon, Modal } from './components/Ui'
-import { VinaAppRail, VinaCopilotDrawer,VinaPageExportProvider, useVinaPageExportContext } from './vinacore-ui/index.js'
+import { VinaAppRail, VinaCopilotDrawer, VinaPageExportProvider, useVinaPageExportContext, VinaLanguageSwitcher, getSsoAuthority, setSsoAuthority } from './vinacore-ui/index.js'
 import { Dashboard, Lots } from './pages/DashboardLots'
 import { CoCertificates, EpcisTimeline, OriginBi } from './pages/CoEpcisBi'
 import { Products, Glns, Ctes, FtasHs, Orgs, Trace } from './pages/MastersTrace'
@@ -79,10 +79,10 @@ function Layout({ orgState, reloadOrgs }) {
     email: null,
     tenant: null,
     roles: [],
-    ssoAuthority: 'https://minisso.onrender.com',
+    ssoAuthority: getSsoAuthority(),
     ssoLoginUrl: '/api/auth/sso/login',
-    ssoRegisterUrl: 'https://minisso.onrender.com/register',
-    ssoPortalUrl: 'https://minisso.onrender.com/portal'
+    ssoRegisterUrl: '',
+    ssoPortalUrl: ''
   })
   const [sessionModalOpen, setSessionModalOpen] = useState(false)
   const [flashMsg, setFlashMsg] = useState(null)
@@ -108,6 +108,7 @@ function Layout({ orgState, reloadOrgs }) {
       const r = await fetch('/api/auth/session', { credentials: 'same-origin' })
       if (r.ok) {
         const data = await r.json()
+        if (data?.ssoAuthority) setSsoAuthority(data.ssoAuthority)
         setSession(prev => ({ ...prev, ...data, checked: true }))
         return data
       }
@@ -194,11 +195,11 @@ function Layout({ orgState, reloadOrgs }) {
       { label: 'Tạo lô sản xuất mới', cat: 'Thao tác', to: '/lots?new=1' },
       { label: 'Nhật ký sự kiện chuỗi cung ứng', cat: 'Nghiệp vụ', to: '/epcis' },
       { label: 'Tra cứu nguồn gốc & QR công khai', cat: 'Công khai', to: '/trace' },
-      { label: 'Danh mục sản phẩm & định mức', cat: 'Master Data', to: '/products' },
-      { label: 'Địa điểm chuẩn GS1', cat: 'Master Data', to: '/glns' },
-      { label: 'Loại sự kiện chuẩn (CTE & KDE)', cat: 'Master Data', to: '/ctes' },
-      { label: 'Hiệp định FTA & Bảng HS Code PSR', cat: 'Master Data', to: '/masters/ftas' },
-      { label: 'Quản trị Tổ chức & Chuyển Tenant', cat: 'Master Data', to: '/masters/orgs' }
+      { label: 'Danh mục sản phẩm & định mức', cat: 'Danh mục dùng chung', to: '/products' },
+      { label: 'Địa điểm chuẩn GS1', cat: 'Danh mục dùng chung', to: '/glns' },
+      { label: 'Loại sự kiện chuẩn (CTE & KDE)', cat: 'Danh mục dùng chung', to: '/ctes' },
+      { label: 'Hiệp định FTA & Bảng HS Code PSR', cat: 'Danh mục dùng chung', to: '/masters/ftas' },
+      { label: 'Quản trị Tổ chức & Chuyển tổ chức', cat: 'Danh mục dùng chung', to: '/masters/orgs' }
     ]
     const q = cmdQ.trim().toLowerCase()
     return q ? all.filter(x => x.label.toLowerCase().includes(q) || x.cat.toLowerCase().includes(q)) : all
@@ -241,8 +242,9 @@ function Layout({ orgState, reloadOrgs }) {
     }
   }
 
-  const ssoAuthority = session?.ssoAuthority || 'https://minisso.onrender.com'
+  const ssoAuthority = (session?.ssoAuthority || getSsoAuthority() || '').replace(/\/+$/, '')
   const ssoPortalUrl = session?.ssoPortalUrl || `${ssoAuthority}/portal`
+  const ssoRegisterUrl = session?.ssoRegisterUrl || `${ssoAuthority}/register`
   const copilotRoleLabel = (session?.authenticated && session?.roles?.length) ? session.roles.join(', ') : originRole
 
   if (!isPublicRoute) {
@@ -263,7 +265,7 @@ function Layout({ orgState, reloadOrgs }) {
             </p>
             <div style={{ display: 'grid', gap: 10 }}>
               <button type="button" className="btn" onClick={startSsoLogin}>Đăng nhập tập trung qua MiniSSO</button>
-              <a href="https://minisso.onrender.com/register" target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600 }}>
+              <a href={ssoRegisterUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600 }}>
                 Đăng ký tài khoản mới
               </a>
             </div>
@@ -299,6 +301,7 @@ function Layout({ orgState, reloadOrgs }) {
         </div>
 
         <div className="vc-top-right">
+          <VinaLanguageSwitcher />
           {orgState.items?.length > 0 && (
             <select
               aria-label="Chuyển tổ chức"
@@ -328,7 +331,7 @@ function Layout({ orgState, reloadOrgs }) {
               </button>
               <a
                 className="vc-top-btn"
-                href={session.ssoRegisterUrl || 'https://minisso.onrender.com/register'}
+                href={ssoRegisterUrl}
                 target="_blank"
                 rel="noreferrer"
               >
@@ -458,7 +461,7 @@ function Layout({ orgState, reloadOrgs }) {
           }
         >
           <div className="dl" style={{ marginBottom: 0 }}>
-            <div className="dl-item"><span className="k">Tổ chức (Tenant)</span><span className="v"><b>{session?.tenant || 'VinaCore'}</b></span></div>
+            <div className="dl-item"><span className="k">Tổ chức</span><span className="v"><b>{session?.tenant || 'Chưa chọn tổ chức'}</b></span></div>
             <div className="dl-item"><span className="k">Người dùng</span><span className="v">{session?.name || '—'}</span></div>
             <div className="dl-item"><span className="k">Email</span><span className="v">{session?.email || '—'}</span></div>
             <div className="dl-item"><span className="k">Vai trò</span><span className="v mono">{(session?.roles || []).join(', ') || 'User'}</span></div>

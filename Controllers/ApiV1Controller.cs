@@ -574,6 +574,7 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
             .Select(o => new
             {
                 o.Id, o.Code, o.Name, o.TaxCode, o.ExporterRegNo, o.DefaultCurrency,
+                o.Address, o.LegalRepresentative, o.Phone, o.Email,
                 apiKeyMasked = MaskKey(o.ApiKey), o.IsActive, o.CreatedAt, current = o.Id == tenant.OrgId
             }).ToList();
         return page.HasValue ? Ok(OriginService.Paginate(all, page.Value, pageSize ?? 15)) : Ok(new { currentOrgId = tenant.OrgId, items = all });
@@ -585,7 +586,8 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
         var (ok, msg, org) = await svc.CreateOrgAsync(new Org
         {
             Code = r.Code ?? "", Name = r.Name ?? "", TaxCode = r.TaxCode,
-            ExporterRegNo = r.ExporterRegNo, DefaultCurrency = r.DefaultCurrency ?? "USD"
+            ExporterRegNo = r.ExporterRegNo, DefaultCurrency = r.DefaultCurrency ?? "USD",
+            Address = r.Address, LegalRepresentative = r.LegalRepresentative, Phone = r.Phone, Email = r.Email
         });
         return ok ? Ok(new { ok, msg, id = org!.Id, apiKeyMasked = MaskKey(org.ApiKey) }) : BadRequest(new { error = msg });
     }
@@ -596,7 +598,8 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
         var (ok, msg, org) = await svc.UpdateOrgAsync(id, new Org
         {
             Code = r.Code ?? "", Name = r.Name ?? "", TaxCode = r.TaxCode,
-            ExporterRegNo = r.ExporterRegNo, DefaultCurrency = r.DefaultCurrency ?? "USD", IsActive = r.IsActive
+            ExporterRegNo = r.ExporterRegNo, DefaultCurrency = r.DefaultCurrency ?? "USD", IsActive = r.IsActive,
+            Address = r.Address, LegalRepresentative = r.LegalRepresentative, Phone = r.Phone, Email = r.Email
         });
         return ok ? Ok(new { ok, msg, id = org!.Id }) : BadRequest(new { error = msg });
     }
@@ -693,6 +696,6 @@ public class VerifyHsReq { public string? HsCode { get; set; } public string? Ac
 public class CalcRvcReq { public decimal FobTotalValue { get; set; } public decimal VnmTotalValue { get; set; } public decimal VomTotalValue { get; set; } public string? Criterion { get; set; } }
 public class ActorReq { public string? Actor { get; set; } }
 public class RejectCoReq { public string? Reason { get; set; } }
-public class OrgReq { public string? Code { get; set; } public string? Name { get; set; } public string? TaxCode { get; set; } public string? ExporterRegNo { get; set; } public string? DefaultCurrency { get; set; } public bool IsActive { get; set; } = true; }
+public class OrgReq { public string? Code { get; set; } public string? Name { get; set; } public string? TaxCode { get; set; } public string? ExporterRegNo { get; set; } public string? DefaultCurrency { get; set; } public string? Address { get; set; } public string? LegalRepresentative { get; set; } public string? Phone { get; set; } public string? Email { get; set; } public bool IsActive { get; set; } = true; }
 public class CustomsReq { public string? DeclNo { get; set; } public string? PortName { get; set; } public string? ChannelColor { get; set; } public int? CoCertificateId { get; set; } public string? CoNumber { get; set; } public string? HsCode { get; set; } public string? ProductSummary { get; set; } public decimal FobValueUsd { get; set; } public decimal MfnDutyUsd { get; set; } public decimal FtaDutyUsd { get; set; } public decimal DutySavedUsd { get; set; } public string? CoDebtStatus { get; set; } public DateTime? CoDueDate { get; set; } public string? Notes { get; set; } }
 public class ClearCoDebtReq { public string? CoNumber { get; set; } public int? CoCertificateId { get; set; } }

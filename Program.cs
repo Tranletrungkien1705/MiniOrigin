@@ -35,7 +35,13 @@ builder.Services.AddScoped<IOriginService, OriginService>();
 builder.Services.AddScoped<IOriginExportService, OriginExportService>();
 builder.Services.AddMiniOriginVinaPlatform(conn);
 builder.Services.AddHttpClient();
-var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
+var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY")?.Trim().TrimEnd('/');
+if (string.IsNullOrWhiteSpace(ssoAuthority))
+{
+    if (builder.Environment.IsProduction())
+        throw new InvalidOperationException("SSO_AUTHORITY chưa được cấu hình (bắt buộc ở môi trường Production).");
+    ssoAuthority = "https://minisso.onrender.com"; // chỉ dùng cho Development
+}
 var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? string.Empty;
 if (string.IsNullOrEmpty(ssoClientSecret))
     Log.Warning("SSO_CLIENT_SECRET is not set; legacy password SSO flow is disabled.");
@@ -71,7 +77,9 @@ builder.Services.AddCors(o => o.AddPolicy("MiniOriginCors", p => p
     {
         if (!Uri.TryCreate(origin, UriKind.Absolute, out var u)) return false;
         if (u.Host == "localhost" || u.Host == "127.0.0.1") return true;
-        return u.Scheme == "https" && u.Host.EndsWith(".onrender.com", StringComparison.OrdinalIgnoreCase);
+        var allowed = (Environment.GetEnvironmentVariable("CORS_ALLOWED_HOSTS") ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return u.Scheme == "https" && allowed.Contains(u.Host, StringComparer.OrdinalIgnoreCase);
     })
     .AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>

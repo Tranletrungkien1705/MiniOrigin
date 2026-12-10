@@ -751,29 +751,56 @@ export function Orgs({ onSwitched }) {
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
-  const [f, setF] = useState({ code: '', name: '', taxCode: '', exporterRegNo: '', defaultCurrency: 'USD' })
+  const EMPTY_ORG = { code: '', name: '', taxCode: '', exporterRegNo: '', defaultCurrency: 'USD', address: '', legalRepresentative: '', phone: '', email: '' }
+  const [f, setF] = useState(EMPTY_ORG)
   const [msg, setMsg] = useState(null)
+  const [detail, setDetail] = useState(null) // { id, ...fields, isActive, apiKeyMasked } — modal chi tiết/sửa
+  const [saving, setSaving] = useState(false)
+  const NA = <span className="muted" style={{ fontStyle: 'italic' }}>Chưa khai báo</span>
 
   const load = async (p = page, ps = pageSize) => {
     const r = await api.orgs({ q, page: p, pageSize: ps })
     setData(r.data)
   }
+
+  const saveDetail = async () => {
+    if (!detail?.name?.trim()) { setMsg({ ok: false, text: 'Cần nhập tên doanh nghiệp.' }); return }
+    setSaving(true)
+    try {
+      const { id, apiKeyMasked, current, createdAt, ...body } = detail
+      const r = await api.updateOrg(id, body)
+      setMsg({ ok: true, text: r.data?.msg || 'Đã cập nhật tổ chức.' })
+      setDetail(null); await load(); onSwitched?.()
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+    finally { setSaving(false) }
+  }
+
+  const rotateKey = async (o) => {
+    if (!confirm(`Xoay API Key của "${o.name}"?\nKey cũ sẽ vô hiệu hóa NGAY LẬP TỨC; các hệ thống đang dùng key cũ sẽ ngừng hoạt động.`)) return
+    try {
+      const r = await api.rotateOrgKey(o.id)
+      setMsg({ ok: true, text: `API Key mới: ${r.data.apiKeyMasked}` }); load()
+    } catch (e) { setMsg({ ok: false, text: `Xoay Key thất bại: ${e.message}` }) }
+  }
   useEffect(() => { load(page, pageSize) }, [page, pageSize])
 
   const orgRows = data.items || []
+  // Cột thống nhất cho Excel và PDF; không xuất API Key.
+  const orgExportHeaders = ['Mã tổ chức', 'Tên doanh nghiệp', 'Mã số thuế', 'Mã Exporter ECOSYS', 'Trạng thái', 'Đang chọn']
+  const orgExportRows = orgRows.map(o => [o.code || 'DEFAULT', o.name, o.taxCode || 'Chưa khai báo', o.exporterRegNo || 'Chưa khai báo', o.isActive ? 'Hoạt động' : 'Tạm khóa', o.current ? 'Đang chọn' : ''])
   useVinaPageExport({
-    title: 'Quản trị Tổ chức & Multi-Tenant',
+    title: 'Quản trị Tổ chức',
     onExportExcel: () => api.exportTableExcel({
-      title: 'Danh sách Tổ chức Xuất khẩu (Multi-Tenant)',
-      fileName: 'MiniOrigin-Orgs.xlsx',
-      headers: ['Mã Org', 'Tên doanh nghiệp', 'MST', 'Mã Exporter ECOSYS', 'API Key', 'Trạng thái', 'Hiện tại'],
-      rows: orgRows.map(o => [o.code || 'DEFAULT', o.name, o.taxCode || '—', o.exporterRegNo || '—', o.apiKeyMasked || '—', o.isActive ? 'Hoạt động' : 'Tạm khóa', o.current ? 'Đang chọn' : ''])
+      title: 'Danh sách Tổ chức Xuất khẩu',
+      fileName: 'MiniOrigin-ToChuc.xlsx',
+      headers: orgExportHeaders,
+      rows: orgExportRows
     }),
     onExportPdf: () => api.exportTablePdf({
       title: 'DANH SÁCH PHÁP NHÂN / TỔ CHỨC XUẤT KHẨU',
-      fileName: 'MiniOrigin-Orgs.pdf',
-      headers: ['Mã Org', 'Tên doanh nghiệp', 'MST / ECOSYS', 'Trạng thái', 'Hiện tại'],
-      rows: orgRows.map(o => [o.code || 'DEFAULT', o.name, `${o.taxCode || '—'} · ${o.exporterRegNo || '—'}`, o.isActive ? 'Hoạt động' : 'Tạm khóa', o.current ? 'Đang dùng' : '—'])
+      fileName: 'MiniOrigin-ToChuc.pdf',
+      headers: orgExportHeaders,
+      rows: orgExportRows
     })
   }, [orgRows])
 
@@ -790,16 +817,21 @@ export function Orgs({ onSwitched }) {
     <>
       <Flash msg={msg} />
       <div className="card">
-        <div className="card-header"><h1 className="card-title">Thêm Pháp nhân / Tổ chức Xuất khẩu (Multi-Tenant Org)</h1></div>
+        <div className="card-header"><h1 className="card-title">Thêm Pháp nhân / Tổ chức Xuất khẩu</h1></div>
         <div className="form-grid" style={{ alignItems: 'flex-end' }}>
           <Field label="Mã Org"><input placeholder="VD: ORG-XNK-HN" value={f.code} onChange={e => setF({ ...f, code: e.target.value })} /></Field>
           <Field label="Tên doanh nghiệp *"><input placeholder="VD: Công ty TNHH Nông sản Sạch" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
           <Field label="Mã số thuế"><input value={f.taxCode} onChange={e => setF({ ...f, taxCode: e.target.value })} /></Field>
           <Field label="Mã Exporter ECOSYS"><input value={f.exporterRegNo} onChange={e => setF({ ...f, exporterRegNo: e.target.value })} /></Field>
+          <Field label="Địa chỉ trụ sở"><input value={f.address} onChange={e => setF({ ...f, address: e.target.value })} /></Field>
+          <Field label="Người đại diện pháp luật"><input value={f.legalRepresentative} onChange={e => setF({ ...f, legalRepresentative: e.target.value })} /></Field>
+          <Field label="Điện thoại"><input value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></Field>
+          <Field label="Email"><input type="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></Field>
+          <Field label="Tiền tệ mặc định"><input value={f.defaultCurrency} onChange={e => setF({ ...f, defaultCurrency: e.target.value.toUpperCase() })} maxLength={3} /></Field>
           <div><button type="button" className="btn sm" onClick={async () => {
             try {
               const r = await api.createOrg(f)
-              setF({ code: '', name: '', taxCode: '', exporterRegNo: '', defaultCurrency: 'USD' })
+              setF(EMPTY_ORG)
               setMsg({ ok: true, text: r.data.msg }); load(); onSwitched?.()
             } catch (e) { setMsg({ ok: false, text: e.message }) }
           }}><Icon name="plus" size={14} /> Tạo tổ chức</button></div>
@@ -808,7 +840,7 @@ export function Orgs({ onSwitched }) {
 
       <div className="card">
         <div className="card-header">
-          <h2 className="card-title">Danh sách Tổ chức & Chuyển đổi Tenant</h2>
+          <h2 className="card-title">Danh sách Tổ chức & Chuyển đổi tổ chức</h2>
           <div className="row">
             <input style={{ width: 220 }} placeholder="Tìm tên/mã tổ chức..." value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && load(1, pageSize)} />
             <button type="button" className="btn ghost sm" onClick={() => load(1, pageSize)}><Icon name="search" size={14} /></button>
@@ -819,19 +851,21 @@ export function Orgs({ onSwitched }) {
             <thead><tr><th>Mã Org</th><th>Tên doanh nghiệp</th><th>MST / ECOSYS</th><th>API Key (Masked)</th><th>Trạng thái</th><th className="right">Thao tác</th></tr></thead>
             <tbody>
               {(data.items || []).map(o => (
-                <tr key={o.id}>
+                <tr key={o.id} onDoubleClick={(e) => { if (e.target.closest('button')) return; setDetail({ ...o }) }} style={{ cursor: 'pointer' }} title="Nhấp đúp để xem chi tiết / chỉnh sửa">
                   <td className="mono" style={{ fontWeight: 700 }}>{o.code || 'DEFAULT'}</td>
                   <td><strong>{o.name}</strong> {o.current && <Badge text="Đang hoạt động" css="success" />}</td>
-                  <td className="mono muted">{o.taxCode || '—'} · {o.exporterRegNo || '—'}</td>
-                  <td className="mono muted">{o.apiKeyMasked}</td>
+                  <td className="mono muted">
+                    {(o.taxCode || o.exporterRegNo)
+                      ? <>{o.taxCode || NA} · {o.exporterRegNo || NA}</>
+                      : <>{NA} <button type="button" className="btn ghost xs" onClick={() => setDetail({ ...o })}>Nhập nhanh</button></>}
+                  </td>
+                  <td className="mono muted">{o.apiKeyMasked || <>{NA} <button type="button" className="btn ghost xs" onClick={() => rotateKey(o)}>Tạo Key</button></>}</td>
                   <td><Badge text={o.isActive ? 'Hoạt động' : 'Tạm khóa'} css={o.isActive ? 'primary' : 'secondary'} /></td>
                   <td className="right">
                     <div className="row" style={{ justifyContent: 'flex-end', gap: 5 }}>
                       {!o.current && <button type="button" className="btn sm" onClick={() => switchTo(o.id)}>Chuyển sang Org này</button>}
-                      <button type="button" className="btn ghost xs" onClick={async () => {
-                        const r = await api.rotateOrgKey(o.id)
-                        setMsg({ ok: true, text: `API Key mới: ${r.data.apiKeyMasked}` }); load()
-                      }}>Xoay Key</button>
+                      <button type="button" className="btn ghost xs" onClick={() => setDetail({ ...o })}>Sửa</button>
+                      <button type="button" className="btn ghost xs" onClick={() => rotateKey(o)}>Xoay Key</button>
                       <button type="button" className="btn gray xs" onClick={async () => {
                         if (!confirm(`Xóa tổ chức ${o.name}?`)) return
                         try { const r = await api.deleteOrg(o.id); setMsg({ ok: true, text: r.data.msg }); load(); onSwitched?.() }
@@ -847,6 +881,39 @@ export function Orgs({ onSwitched }) {
         <Pager page={data.page} pageSize={pageSize} totalCount={data.totalCount} totalPages={data.totalPages}
           onPage={setPage} onPageSize={(ps) => { setPageSize(ps); setPage(1) }} />
       </div>
+
+      {detail && (
+        <div role="dialog" aria-modal="true" aria-label="Chi tiết tổ chức" onClick={() => setDetail(null)}
+          style={{ position: 'fixed', inset: 0, zIndex: 1400, background: 'rgba(15,23,42,.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div className="card" onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 640, maxHeight: '88vh', overflowY: 'auto', marginBottom: 0 }}>
+            <div className="card-header">
+              <h2 className="card-title">Chi tiết tổ chức · {detail.code || 'DEFAULT'}</h2>
+              <button type="button" className="btn ghost sm" onClick={() => setDetail(null)}>Đóng</button>
+            </div>
+            <div className="form-grid">
+              <Field label="Mã Org"><input value={detail.code || ''} onChange={e => setDetail({ ...detail, code: e.target.value })} /></Field>
+              <Field label="Tên doanh nghiệp *"><input value={detail.name || ''} onChange={e => setDetail({ ...detail, name: e.target.value })} /></Field>
+              <Field label="Mã số thuế"><input value={detail.taxCode || ''} onChange={e => setDetail({ ...detail, taxCode: e.target.value })} /></Field>
+              <Field label="Mã Exporter ECOSYS"><input value={detail.exporterRegNo || ''} onChange={e => setDetail({ ...detail, exporterRegNo: e.target.value })} /></Field>
+              <Field label="Địa chỉ trụ sở"><input value={detail.address || ''} onChange={e => setDetail({ ...detail, address: e.target.value })} /></Field>
+              <Field label="Người đại diện pháp luật"><input value={detail.legalRepresentative || ''} onChange={e => setDetail({ ...detail, legalRepresentative: e.target.value })} /></Field>
+              <Field label="Điện thoại"><input value={detail.phone || ''} onChange={e => setDetail({ ...detail, phone: e.target.value })} /></Field>
+              <Field label="Email"><input type="email" value={detail.email || ''} onChange={e => setDetail({ ...detail, email: e.target.value })} /></Field>
+              <Field label="Tiền tệ mặc định"><input maxLength={3} value={detail.defaultCurrency || ''} onChange={e => setDetail({ ...detail, defaultCurrency: e.target.value.toUpperCase() })} /></Field>
+              <Field label="Trạng thái">
+                <select value={detail.isActive ? '1' : '0'} onChange={e => setDetail({ ...detail, isActive: e.target.value === '1' })}>
+                  <option value="1">Hoạt động</option><option value="0">Tạm khóa</option>
+                </select>
+              </Field>
+              <Field label="API Key (đã che)"><input readOnly value={detail.apiKeyMasked || 'Chưa khai báo'} /></Field>
+            </div>
+            <div className="row" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
+              <button type="button" className="btn ghost sm" onClick={() => setDetail(null)}>Hủy</button>
+              <button type="button" className="btn sm" disabled={saving} onClick={saveDetail}>{saving ? 'Đang lưu...' : 'Lưu thay đổi'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   )
 }

@@ -14,6 +14,10 @@ public class Org
     public string? TaxCode { get; set; }
     public string? ExporterRegNo { get; set; }
     public string DefaultCurrency { get; set; } = "USD";
+    public string? Address { get; set; }
+    public string? LegalRepresentative { get; set; }
+    public string? Phone { get; set; }
+    public string? Email { get; set; }
     public string ApiKey { get; set; } = "";
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
