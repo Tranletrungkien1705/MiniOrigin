@@ -14,37 +14,37 @@ const MODULES = [
     key: 'overview', label: 'Tổng quan & BI', icon: 'dash', path: '/',
     match: (p) => p === '/' || p.startsWith('/reports') || p.startsWith('/masters/orgs'),
     subs: [
-      { to: '/', label: 'Tổng quan Luồng C/O FTA', icon: 'dash', end: true, group: 'Tầng 4 · BI & Quản trị (B7)' },
-      { to: '/reports', label: 'Tiết kiệm Thuế & Độ nhạy RVC', icon: 'bar', group: 'Tầng 4 · BI & Quản trị (B7)' },
-      { to: '/masters/orgs', label: 'Tổ chức / Multi-Tenant', icon: 'org', group: 'Tầng 4 · BI & Quản trị (B7)' }
+      { to: '/', label: 'Tổng quan Luồng C/O FTA', icon: 'dash', end: true, group: 'Báo cáo & Quản trị' },
+      { to: '/reports', label: 'Tiết kiệm thuế & Độ nhạy tỷ lệ nội địa', icon: 'bar', group: 'Báo cáo & Quản trị' },
+      { to: '/masters/orgs', label: 'Quản lý tổ chức', icon: 'org', group: 'Báo cáo & Quản trị' }
     ]
   },
   {
     key: 'catalog', label: 'Đầu vào FTA & BOM', icon: 'list', path: '/masters/ftas',
     match: (p) => p.startsWith('/masters/ftas') || p.startsWith('/products') || p.startsWith('/glns'),
     subs: [
-      { to: '/masters/ftas', label: 'B1 · 6 FTA, Mã HS & PSR', icon: 'globe', group: 'Tầng 1 · Chuẩn bị & Danh mục (B1–B2)' },
-      { to: '/products', label: 'B2 · Định mức BOM & VOM/VNM', icon: 'tag', group: 'Tầng 1 · Chuẩn bị & Danh mục (B1–B2)' },
-      { to: '/glns', label: 'Địa điểm GS1 (GLN-13)', icon: 'pin', group: 'Tầng 1 · Chuẩn bị & Danh mục (B1–B2)' }
+      { to: '/masters/ftas', label: 'Hiệp định FTA, Mã HS & Quy tắc xuất xứ', icon: 'globe', group: 'Chuẩn bị & Danh mục' },
+      { to: '/products', label: 'Định mức nguyên vật liệu', icon: 'tag', group: 'Chuẩn bị & Danh mục' },
+      { to: '/glns', label: 'Địa điểm chuẩn GS1', icon: 'pin', group: 'Chuẩn bị & Danh mục' }
     ]
   },
   {
     key: 'ops', label: 'RVC, C/O & Hải quan', icon: 'cert', path: '/co-certificates',
     match: (p) => p.startsWith('/rvc-simulator') || p.startsWith('/co-certificates') || p.startsWith('/customs') || p.startsWith('/lots'),
     subs: [
-      { to: '/rvc-simulator', label: 'B3 · Cân bằng KL & RVC ≥40%', icon: 'sliders', group: 'Tầng 2 · Xử lý RVC & C/O (B3–B5)' },
-      { to: '/co-certificates', label: 'B4 · Duyệt 4 mắt & C/O ECOSYS', icon: 'cert', group: 'Tầng 2 · Xử lý RVC & C/O (B3–B5)' },
-      { to: '/customs', label: 'B5 · Hải quan & Nợ C/O 30d', icon: 'shield', group: 'Tầng 2 · Xử lý RVC & C/O (B3–B5)' },
-      { to: '/lots', label: 'Quản lý Lô & Phả hệ GS1', icon: 'box', group: 'Tầng 2 · Xử lý RVC & C/O (B3–B5)' }
+      { to: '/rvc-simulator', label: 'Tính tỷ lệ nội địa (≥40%)', icon: 'sliders', group: 'Xử lý hồ sơ C/O' },
+      { to: '/co-certificates', label: 'Duyệt & cấp giấy chứng nhận C/O', icon: 'cert', group: 'Xử lý hồ sơ C/O' },
+      { to: '/customs', label: 'Hải quan & C/O nợ 30 ngày', icon: 'shield', group: 'Xử lý hồ sơ C/O' },
+      { to: '/lots', label: 'Quản lý Lô & Phả hệ GS1', icon: 'box', group: 'Xử lý hồ sơ C/O' }
     ]
   },
   {
     key: 'trace', label: 'Truy hồi & Recall', icon: 'search', path: '/trace',
     match: (p) => p.startsWith('/epcis') || p.startsWith('/ctes') || p.toLowerCase().startsWith('/trace'),
     subs: [
-      { to: '/trace', label: 'B6 · Truy hồi & Khóa Lô Recall', icon: 'search', group: 'Tầng 3 · Truy hồi QA/QC & EPCIS (B6)' },
-      { to: '/epcis', label: 'Chuỗi sự kiện EPCIS Hash', icon: 'activity', group: 'Tầng 3 · Truy hồi QA/QC & EPCIS (B6)' },
-      { to: '/ctes', label: 'Chuẩn Sự kiện (CTE & KDE)', icon: 'list', group: 'Tầng 3 · Truy hồi QA/QC & EPCIS (B6)' }
+      { to: '/trace', label: 'Truy hồi & Khóa lô thu hồi', icon: 'search', group: 'Truy hồi & Kiểm soát chất lượng' },
+      { to: '/epcis', label: 'Nhật ký sự kiện chuỗi cung ứng', icon: 'activity', group: 'Truy hồi & Kiểm soát chất lượng' },
+      { to: '/ctes', label: 'Chuẩn Sự kiện (CTE & KDE)', icon: 'list', group: 'Truy hồi & Kiểm soát chất lượng' }
     ]
   }
 ]
@@ -65,11 +65,8 @@ function Layout({ orgState, reloadOrgs }) {
   const [ssoError, setSsoError] = useState(() => {
     try { return new URLSearchParams(window.location.search).get('sso_error') || '' } catch { return '' }
   })
-  const [openGroups, setOpenGroups] = useState(() => {
-    const p = window.location.pathname
-    const hit = ALL_SUBS.find(s => p === s.to || (s.to !== '/' && p.startsWith(s.to)))
-    return [hit ? hit.group : SIDEBAR_TIERS[0].group]
-  })
+  // mặc định đóng hết nhóm; chỉ mở khi người dùng bấm
+  const [openGroups, setOpenGroups] = useState([])
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [subFilter, setSubFilter] = useState('')
   const [cmdOpen, setCmdOpen] = useState(false)
@@ -170,11 +167,6 @@ function Layout({ orgState, reloadOrgs }) {
   const activeMod = useMemo(() => MODULES.find(m => m.match(loc.pathname)) || MODULES[0], [loc.pathname])
   const activeSub = useMemo(() => ALL_SUBS.find(s => loc.pathname === s.to || (s.to !== '/' && loc.pathname.startsWith(s.to))) || activeMod.subs[0], [activeMod, loc.pathname])
 
-  useEffect(() => {
-    const g = activeSub?.group
-    if (g) setOpenGroups(cur => (cur.includes(g) ? cur : [...cur, g]))
-  }, [loc.pathname, activeSub?.group])
-
   const toggleGroup = (g) => setOpenGroups(cur => (cur.includes(g) ? cur.filter(x => x !== g) : [...cur, g]))
 
   useEffect(() => {
@@ -196,14 +188,14 @@ function Layout({ orgState, reloadOrgs }) {
       { label: 'Bảng điều khiển tổng quan', cat: 'Điều hành', to: '/' },
       { label: 'Báo cáo Origin Compliance BI', cat: 'Điều hành', to: '/reports' },
       { label: 'Quy trình Chứng nhận C/O Form E / Form D', cat: 'Nghiệp vụ', to: '/co-certificates' },
-      { label: 'Mô phỏng RVC Đa FTA & Cộng gộp BOM', cat: 'Nghiệp vụ', to: '/rvc-simulator' },
+      { label: 'Mô phỏng tỷ lệ nội địa đa hiệp định', cat: 'Nghiệp vụ', to: '/rvc-simulator' },
       { label: 'Quản lý Tờ khai Hải quan VNACCS & Nợ C/O', cat: 'Nghiệp vụ', to: '/customs' },
       { label: 'Quản lý Lô sản xuất & Phả hệ', cat: 'Nghiệp vụ', to: '/lots' },
       { label: 'Tạo lô sản xuất mới', cat: 'Thao tác', to: '/lots?new=1' },
-      { label: 'Chuỗi sự kiện EPCIS CTE Timeline', cat: 'Nghiệp vụ', to: '/epcis' },
+      { label: 'Nhật ký sự kiện chuỗi cung ứng', cat: 'Nghiệp vụ', to: '/epcis' },
       { label: 'Tra cứu nguồn gốc & QR công khai', cat: 'Công khai', to: '/trace' },
-      { label: 'Danh mục Sản phẩm & BOM RVC', cat: 'Master Data', to: '/products' },
-      { label: 'Địa điểm chuẩn GS1 (GLN-13)', cat: 'Master Data', to: '/glns' },
+      { label: 'Danh mục sản phẩm & định mức', cat: 'Master Data', to: '/products' },
+      { label: 'Địa điểm chuẩn GS1', cat: 'Master Data', to: '/glns' },
       { label: 'Loại sự kiện chuẩn (CTE & KDE)', cat: 'Master Data', to: '/ctes' },
       { label: 'Hiệp định FTA & Bảng HS Code PSR', cat: 'Master Data', to: '/masters/ftas' },
       { label: 'Quản trị Tổ chức & Chuyển Tenant', cat: 'Master Data', to: '/masters/orgs' }
@@ -296,7 +288,7 @@ function Layout({ orgState, reloadOrgs }) {
           <div className="vc-brand-mark"><Icon name="brand" size={18} /></div>
           <div>
             <div className="vc-brand-name">MiniOrigin</div>
-            <div className="vc-brand-sub">GS1 · EPCIS · C/O FTA</div>
+            <div className="vc-brand-sub">Truy xuất nguồn gốc · C/O FTA</div>
           </div>
         </div>
 
