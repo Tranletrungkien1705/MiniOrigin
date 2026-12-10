@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { Icon, Modal } from './components/Ui'
-import { VinaCopilotDrawer, VinaPageExportProvider, useVinaPageExportContext } from './vinacore-ui/index.js'
+import { VinaAppRail, VinaCopilotDrawer,VinaPageExportProvider, useVinaPageExportContext } from './vinacore-ui/index.js'
 import { Dashboard, Lots } from './pages/DashboardLots'
 import { CoCertificates, EpcisTimeline, OriginBi } from './pages/CoEpcisBi'
 import { Products, Glns, Ctes, FtasHs, Orgs, Trace } from './pages/MastersTrace'
@@ -282,7 +282,9 @@ function Layout({ orgState, reloadOrgs }) {
   }
 
   return (
-    <div className={`vc-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+    <div style={{ display: 'flex', flexDirection: 'row', minHeight: '100vh', width: '100%' }}>
+    <VinaAppRail activeKey="WMS" />
+    <div className={`vc-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`} style={{ flex: 1, minWidth: 0 }}>
       <header className="vc-topbar">
         <button type="button" className="mobile-menu-btn" aria-label="Mở menu" onClick={() => setMobileNavOpen(o => !o)}>
           <Icon name="menu" size={20} />
@@ -300,7 +302,7 @@ function Layout({ orgState, reloadOrgs }) {
 
         <div className="vc-top-context">
           <span className="vc-top-context-group">{activeMod.label}</span>
-          <span style={{ color: 'rgba(255,255,255,0.45)' }}>/</span>
+          <span style={{ color: '#94a3b8' }}>/</span>
           <strong>{activeSub?.label}</strong>
         </div>
 
@@ -511,6 +513,7 @@ function Layout({ orgState, reloadOrgs }) {
           </div>
         </div>
       )}
+    </div>
     </div>
   )
 }
