@@ -1,4 +1,5 @@
 import './styles/vinacore-responsive.css';
+import './styles/vinacore-promax.css';
 
 export { VinaAppShell, VinaMobileDrawer } from './components/VinaMobileDrawer.jsx';
 export { VinaExportBar } from './components/VinaExportBar.jsx';
@@ -10,10 +11,9 @@ export {
   submitVinaConsent
 } from './components/VinaConsentCheckbox.jsx';
 export { VinaCopilotDrawer } from './components/VinaCopilotDrawer.jsx';
-export { getSsoAuthority, setSsoAuthority, ssoUrl, onSsoAuthorityChange } from './config/ssoAuthority.js';
 export { VinaAppRail, VINACORE_RAIL_APPS } from './components/VinaAppRail.jsx';
 export { VinaAppSwitcherButton, VinaNotifBell, VinaRowDetailHost, openVinaPdfPreview } from './components/VinaTopbarHub.jsx';
-export { VinaAvatar, VinaImageUploader } from './components/VinaImageUploader.jsx';
+export { VinaAvatar, VinaImageUploader, VinaImageLightbox } from './components/VinaImageUploader.jsx';
 export { VinaI18nProvider, useVinaI18n, VinaLanguageSwitcher } from './i18n/VinaI18nProvider.jsx';
 export { useDraftState } from './hooks/useDraftState.js';
 export { VinaSecureShadowHost } from './components/VinaSecureShadowHost.jsx';
