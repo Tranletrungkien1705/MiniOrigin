@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { Icon, Modal } from './components/Ui'
-import { VinaAppRail, VinaCopilotDrawer, VinaPageExportProvider, useVinaPageExportContext, VinaLanguageSwitcher, getSsoAuthority, setSsoAuthority } from './vinacore-ui/index.js'
+import { VinaAppSwitcherButton, VinaNotifBell, VinaRowDetailHost, VinaCopilotDrawer, VinaPageExportProvider, useVinaPageExportContext, VinaLanguageSwitcher, getSsoAuthority, setSsoAuthority } from './vinacore-ui/index.js'
 import { Dashboard, Lots } from './pages/DashboardLots'
 import { CoCertificates, EpcisTimeline, OriginBi } from './pages/CoEpcisBi'
 import { Products, Glns, Ctes, FtasHs, Orgs, Trace } from './pages/MastersTrace'
@@ -66,7 +66,7 @@ function Layout({ orgState, reloadOrgs }) {
     try { return new URLSearchParams(window.location.search).get('sso_error') || '' } catch { return '' }
   })
   // mặc định đóng hết nhóm; chỉ mở khi người dùng bấm
-  const [openGroups, setOpenGroups] = useState([])
+  const [openGroups, setOpenGroups] = useState({})
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [subFilter, setSubFilter] = useState('')
   const [cmdOpen, setCmdOpen] = useState(false)
@@ -168,7 +168,7 @@ function Layout({ orgState, reloadOrgs }) {
   const activeMod = useMemo(() => MODULES.find(m => m.match(loc.pathname)) || MODULES[0], [loc.pathname])
   const activeSub = useMemo(() => ALL_SUBS.find(s => loc.pathname === s.to || (s.to !== '/' && loc.pathname.startsWith(s.to))) || activeMod.subs[0], [activeMod, loc.pathname])
 
-  const toggleGroup = (g) => setOpenGroups(cur => (cur.includes(g) ? cur.filter(x => x !== g) : [...cur, g]))
+  const toggleGroup = (g) => setOpenGroups(cur => ({ ...cur, [g]: !cur[g] }))
 
   useEffect(() => {
     const h = (e) => {
@@ -276,31 +276,41 @@ function Layout({ orgState, reloadOrgs }) {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'row', minHeight: '100vh', width: '100%' }}>
-    <VinaAppRail activeKey="WMS" />
-    <div className={`vc-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`} style={{ flex: 1, minWidth: 0 }}>
+    <div className={`vc-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+      <VinaRowDetailHost />
       <header className="vc-topbar">
-        <button type="button" className="mobile-menu-btn" aria-label="Mở menu" onClick={() => setMobileNavOpen(o => !o)}>
-          <Icon name="menu" size={20} />
-        </button>
-        <button type="button" className="vc-top-btn vc-sidebar-toggle" aria-label="Thu gọn / mở rộng menu" aria-pressed={sidebarCollapsed} onClick={() => setSidebarCollapsed(c => !c)}>
-          {sidebarCollapsed ? '☰' : '⇄'}
-        </button>
-        <div className="vc-brand" onClick={() => nav('/')}>
-          <div className="vc-brand-mark"><Icon name="brand" size={18} /></div>
-          <div>
-            <div className="vc-brand-name">MiniOrigin</div>
-            <div className="vc-brand-sub">Truy xuất nguồn gốc · C/O FTA</div>
+        <div className="vc-topbar-left">
+          <button type="button" className="mobile-menu-btn" aria-label="Mở menu" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(o => !o)}>
+            <Icon name="menu" size={20} />
+          </button>
+          <button
+            type="button"
+            className="vc-tb-btn vc-tb-icon vc-sidebar-toggle"
+            title={sidebarCollapsed ? 'Mở rộng menu trái' : 'Thu gọn menu trái'}
+            aria-label={sidebarCollapsed ? 'Mở rộng menu trái' : 'Thu gọn menu trái'}
+            aria-pressed={sidebarCollapsed}
+            onClick={() => setSidebarCollapsed(c => !c)}
+          >
+            <Icon name={sidebarCollapsed ? 'panelLeftOpen' : 'panelLeftClose'} size={18} />
+          </button>
+          <VinaAppSwitcherButton />
+          <div className="vc-brand" onClick={() => nav('/')}>
+            <div className="vc-brand-mark"><Icon name="brand" size={18} /></div>
+            <div>
+              <div className="vc-brand-name">MiniOrigin</div>
+              <div className="vc-brand-sub">Truy xuất nguồn gốc · C/O FTA</div>
+            </div>
+          </div>
+
+          <div className="vc-top-context">
+            <span className="vc-top-context-group">{activeMod.label}</span>
+            <span style={{ color: '#94a3b8' }}>/</span>
+            <strong>{activeSub?.label}</strong>
           </div>
         </div>
 
-        <div className="vc-top-context">
-          <span className="vc-top-context-group">{activeMod.label}</span>
-          <span style={{ color: '#94a3b8' }}>/</span>
-          <strong>{activeSub?.label}</strong>
-        </div>
-
         <div className="vc-top-right">
+          <VinaNotifBell />
           <VinaLanguageSwitcher />
           {orgState.items?.length > 0 && (
             <select
@@ -356,12 +366,14 @@ function Layout({ orgState, reloadOrgs }) {
           </div>
           <nav className="vc-subnav" aria-label="Menu chức năng">
             {navGroups.map(g => {
-              const isOpen = searching || openGroups.includes(g.group)
+              const isOpen = searching || Boolean(openGroups[g.group])
               return (
                 <div key={g.group} className="vc-nav-section">
                   <button type="button" className="vc-nav-group vc-nav-group-btn" aria-expanded={isOpen} onClick={() => toggleGroup(g.group)}>
                     <span>{g.group}</span>
-                    <span aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+                    <span className="vc-nav-group-chev" aria-hidden="true">
+                      <Icon name={isOpen ? 'chevronDown' : 'chevronRight'} size={15} />
+                    </span>
                   </button>
                   {isOpen && g.items.map(s => (
                     <NavLink key={s.to} to={s.to} end={s.end} onClick={() => setMobileNavOpen(false)} className={({ isActive }) => `vc-sublink ${isActive ? 'active' : ''}`}>
@@ -508,7 +520,6 @@ function Layout({ orgState, reloadOrgs }) {
           </div>
         </div>
       )}
-    </div>
     </div>
   )
 }
