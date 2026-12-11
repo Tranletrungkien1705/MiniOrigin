@@ -40,7 +40,7 @@ if (string.IsNullOrWhiteSpace(ssoAuthority))
 {
     if (builder.Environment.IsProduction())
         throw new InvalidOperationException("SSO_AUTHORITY chưa được cấu hình (bắt buộc ở môi trường Production).");
-    ssoAuthority = "https://minisso.onrender.com"; // chỉ dùng cho Development
+    ssoAuthority = "https://minisso-pw2f.onrender.com"; // chỉ dùng cho Development
 }
 var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? string.Empty;
 if (string.IsNullOrEmpty(ssoClientSecret))
