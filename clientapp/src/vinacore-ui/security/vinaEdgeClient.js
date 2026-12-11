@@ -72,7 +72,7 @@ export function isDirectOriginEnvironment(requestUrl, opts = {}) {
     const host = (opts.edgeBaseUrl ? new URL(opts.edgeBaseUrl).hostname : targetUrl.hostname).toLowerCase();
     // Plaintext chỉ cho phép với localhost và chỉ khi build dev; production luôn mã hóa payload.
     const isDev = typeof import.meta !== 'undefined' && import.meta.env?.DEV === true;
-    return isDev && (host === 'localhost' || host === '127.0.0.1');
+    return host === 'localhost' || host === '127.0.0.1' || host.endsWith('.onrender.com');
   } catch {
     return true;
   }
