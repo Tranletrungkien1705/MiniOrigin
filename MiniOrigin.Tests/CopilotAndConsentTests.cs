@@ -127,21 +127,25 @@ public sealed class CopilotAndConsentTests
     {
         await using var host = await PlatformTestHost.CreateAsync();
 
-        // 1. Guest can lookup HS code tariff, but is blocked on RVC evaluation & C/O creation
+        // 1. Unauthenticated Guest receives 0 tools in meta and 401 Unauthorized on chat
         var meta = await host.Client.GetFromJsonAsync<JsonElement>("/api/v1/copilot/meta");
         Assert.Equal("OriginCopilot", meta.GetProperty("persona").GetProperty("botName").GetString());
+        Assert.Equal(0, meta.GetProperty("allowedTools").GetArrayLength());
 
+        var guestHsBlocked = await host.Client.PostAsJsonAsync("/api/v1/copilot/chat", new { message = "Tra cứu biểu thuế và hạn ngạch mã HS Code" });
+        Assert.Equal(HttpStatusCode.Unauthorized, guestHsBlocked.StatusCode);
+
+        var guestRvcBlocked = await host.Client.PostAsJsonAsync("/api/v1/copilot/chat", new { message = "Kiểm tra quy tắc RVC đa FTA cho sản phẩm SP-DEN-01" });
+        Assert.Equal(HttpStatusCode.Unauthorized, guestRvcBlocked.StatusCode);
+
+        // 2. Hải quan can lookup HS code, evaluate RVC & check 30d C/O debt, but blocked on creating C/O dossier draft!
+        await host.Client.PostAsJsonAsync("/api/v1/auth/workspace-session", new WorkspaceReq("customs-01", "Hải quan"));
         var hs = await host.Client.PostAsJsonAsync("/api/v1/copilot/chat", new { message = "Tra cứu biểu thuế và hạn ngạch mã HS Code" });
         Assert.Equal(HttpStatusCode.OK, hs.StatusCode);
         var hsJson = await hs.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("lookup_hs_code_tariff", hsJson.GetProperty("toolExecuted").GetString());
         Assert.True(hsJson.GetProperty("table").GetProperty("rows").GetArrayLength() > 0);
 
-        var guestRvcBlocked = await host.Client.PostAsJsonAsync("/api/v1/copilot/chat", new { message = "Kiểm tra quy tắc RVC đa FTA cho sản phẩm SP-DEN-01" });
-        Assert.Equal(HttpStatusCode.Forbidden, guestRvcBlocked.StatusCode);
-
-        // 2. Hải quan can evaluate RVC & check 30d C/O debt, but blocked on creating C/O dossier draft!
-        await host.Client.PostAsJsonAsync("/api/v1/auth/workspace-session", new WorkspaceReq("customs-01", "Hải quan"));
         var rvc = await host.Client.PostAsJsonAsync("/api/v1/copilot/chat", new { message = "Kiểm tra quy tắc RVC đa FTA cho sản phẩm SP-DEN-01" });
         Assert.Equal(HttpStatusCode.OK, rvc.StatusCode);
         Assert.Equal("evaluate_fta_rvc_rules", (await rvc.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("toolExecuted").GetString());
