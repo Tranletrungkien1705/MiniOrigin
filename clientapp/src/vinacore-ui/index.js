@@ -24,6 +24,13 @@ export {
   useVinaPageExport
 } from './components/VinaPageExportContext.jsx';
 export {
+  isOnSsoHost,
+  getSsoAuthority,
+  setSsoAuthority,
+  onSsoAuthorityChange,
+  ssoUrl
+} from './config/ssoAuthority.js';
+export {
   createVinaEdgeClient,
   secureFetch,
   handshakeEdgeSession,
