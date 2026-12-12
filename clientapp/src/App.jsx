@@ -5,6 +5,8 @@ import { Icon, Modal } from './components/Ui'
 import { VinaAppSwitcherButton, VinaNotifBell, VinaRowDetailHost, VinaCopilotDrawer, VinaPageExportProvider, useVinaPageExportContext, VinaLanguageSwitcher, getSsoAuthority, setSsoAuthority } from './vinacore-ui/index.js'
 import { Dashboard, Lots } from './pages/DashboardLots'
 import { CoCertificates, EpcisTimeline, OriginBi } from './pages/CoEpcisBi'
+import CoDetailPage from './pages/CoDetailPage'
+import LotDetailPage from './pages/LotDetailPage'
 import { Products, Glns, Ctes, FtasHs, Orgs, Trace } from './pages/MastersTrace'
 import { RvcSimulatorPage } from './pages/RvcSimulatorPage'
 import { CustomsPage } from './pages/CustomsPage'
@@ -30,7 +32,7 @@ const MODULES = [
   },
   {
     key: 'ops', label: 'RVC, C/O & Hải quan', icon: 'cert', path: '/co-certificates',
-    match: (p) => p.startsWith('/rvc-simulator') || p.startsWith('/co-certificates') || p.startsWith('/customs') || p.startsWith('/lots'),
+    match: (p) => p.startsWith('/rvc-simulator') || p.startsWith('/co-certificates') || p.startsWith('/co/') || p.startsWith('/customs') || p.startsWith('/lots'),
     subs: [
       { to: '/rvc-simulator', label: 'Tính tỷ lệ nội địa (≥40%)', icon: 'sliders', group: 'Xử lý hồ sơ C/O' },
       { to: '/co-certificates', label: 'Duyệt & cấp giấy chứng nhận C/O', icon: 'cert', group: 'Xử lý hồ sơ C/O' },
@@ -191,7 +193,15 @@ function Layout({ orgState, reloadOrgs }) {
   useEffect(() => { setMobileNavOpen(false) }, [loc.pathname])
 
   const activeMod = useMemo(() => MODULES.find(m => m.match(loc.pathname)) || MODULES[0], [loc.pathname])
-  const activeSub = useMemo(() => ALL_SUBS.find(s => loc.pathname === s.to || (s.to !== '/' && loc.pathname.startsWith(s.to))) || activeMod.subs[0], [activeMod, loc.pathname])
+  const activeSub = useMemo(() => {
+    if (loc.pathname.startsWith('/co/')) {
+      return { label: loc.pathname === '/co/new' ? 'Lập Hồ sơ C/O mới' : 'Chi tiết Hồ sơ C/O' }
+    }
+    if (loc.pathname.startsWith('/lots/')) {
+      return { label: loc.pathname === '/lots/new' ? 'Tạo Lô sản xuất mới' : 'Chi tiết Lô & Phả hệ GS1' }
+    }
+    return ALL_SUBS.find(s => loc.pathname === s.to || (s.to !== '/' && loc.pathname.startsWith(s.to))) || activeMod.subs[0]
+  }, [activeMod, loc.pathname])
 
   const toggleGroup = (g) => setOpenGroups(cur => ({ ...cur, [g]: !cur[g] }))
 
@@ -239,7 +249,7 @@ function Layout({ orgState, reloadOrgs }) {
   }, [])
   const searching = subFilter.trim().length > 0
 
-  const EXPORT_ROUTES = ['/lots', '/co-certificates', '/customs', '/epcis', '/reports', '/products', '/glns', '/ctes', '/masters/ftas', '/masters/products', '/masters/glns', '/masters/ctes']
+  const EXPORT_ROUTES = ['/lots', '/co-certificates', '/co', '/customs', '/epcis', '/reports', '/products', '/glns', '/ctes', '/masters/ftas', '/masters/products', '/masters/glns', '/masters/ctes']
   const exportAllowed = EXPORT_ROUTES.some(r => loc.pathname === r || loc.pathname.startsWith(`${r}/`))
   const canExcel = exportAllowed && !!exportConfig?.onExportExcel
   const canPdf = exportAllowed && !!exportConfig?.onExportPdf
@@ -447,7 +457,7 @@ function Layout({ orgState, reloadOrgs }) {
               <button type="button" className="btn ghost sm" onClick={() => nav('/co-certificates')}>
                 <Icon name="cert" size={14} /> Hồ sơ C/O
               </button>
-              <button type="button" className="btn sm" onClick={() => nav('/lots?new=1')}>
+              <button type="button" className="btn sm" onClick={() => nav('/lots/new')}>
                 <Icon name="plus" size={14} /> Tạo lô mới
               </button>
             </div>
@@ -557,7 +567,11 @@ export default function App() {
         <Route path="/" element={<Layout orgState={orgState} reloadOrgs={reloadOrgs} />}>
           <Route index element={<Dashboard />} />
           <Route path="lots" element={<Lots />} />
+          <Route path="lots/new" element={<LotDetailPage />} />
+          <Route path="lots/:code" element={<LotDetailPage />} />
           <Route path="co-certificates" element={<CoCertificates />} />
+          <Route path="co/new" element={<CoDetailPage />} />
+          <Route path="co/:coNumber" element={<CoDetailPage />} />
           <Route path="rvc-simulator" element={<RvcSimulatorPage />} />
           <Route path="customs" element={<CustomsPage />} />
           <Route path="epcis" element={<EpcisTimeline />} />

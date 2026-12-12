@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { api, fmtDate, fmtDateTime, fmtUsd, fmtNum, GLNTYPES, LOTSTATUSES, BIZ_STEPS, parseKde } from '../api'
-import { Icon, Badge, Flash, Field, Modal, Drawer, QrImg, Pager } from '../components/Ui'
+import { api, fmtDate, fmtUsd, fmtNum, GLNTYPES, LOTSTATUSES } from '../api'
+import { Icon, Badge, Flash, Pager } from '../components/Ui'
 import { VinaWorkflowMap, useVinaPageExport } from '../vinacore-ui/index.js'
 
 export function Dashboard() {
@@ -11,7 +11,6 @@ export function Dashboard() {
   const [lots, setLots] = useState([])
   const [glns, setGlns] = useState([])
   const [meta, setMeta] = useState({ ftas: 6, hsCodes: 0, products: 0, pendingCo: 0, coDebt: 0, overdueDebt: 0 })
-  const [openLotId, setOpenLotId] = useState(null)
 
   const load = async () => {
     const [rd, rl, rg, rbi, rf, rh, rp, rco, rcus] = await Promise.all([
@@ -228,15 +227,20 @@ export function Dashboard() {
             <button type="button" className="btn ghost xs" onClick={() => nav('/lots')}>Xem tất cả</button>
           </div>
         </div>
-        <div className="table-wrap">
-          <table>
+        <div className="table-wrap" data-no-row-detail="true">
+          <table data-no-row-detail="true">
             <thead>
               <tr><th>Mã lô</th><th>Sản phẩm</th><th>HS Code</th><th>Xuất xứ GLN</th><th className="right">Số lượng</th><th className="right">FOB</th><th className="right">Sự kiện</th><th>Trạng thái</th><th></th></tr>
             </thead>
             <tbody>
               {lots.slice(0, 8).map(l => (
-                <tr key={l.id} className="clickable" onClick={() => setOpenLotId(l.id)}>
-                  <td className="mono" style={{ fontWeight: 600 }}>{l.code}</td>
+                <tr
+                  key={l.id}
+                  className="clickable"
+                  onClick={() => nav(`/lots/${encodeURIComponent(l.code)}`)}
+                  onDoubleClick={() => nav(`/lots/${encodeURIComponent(l.code)}`)}
+                >
+                  <td className="mono" style={{ fontWeight: 600, color: 'var(--brand)' }}>{l.code}</td>
                   <td>{l.productName}</td>
                   <td className="mono muted">{l.hsCode || '—'}</td>
                   <td className="muted cell-ellipsis" style={{ maxWidth: 190 }}>{l.origin || '—'}</td>
@@ -252,22 +256,18 @@ export function Dashboard() {
           </table>
         </div>
       </div>
-
-      {openLotId && <LotDetailDrawer id={openLotId} onClose={() => setOpenLotId(null)} onChanged={load} />}
     </>
   )
 }
 
 export function Lots() {
-  const [searchParams, setSearchParams] = useSearchParams()
+  const nav = useNavigate()
+  const [searchParams] = useSearchParams()
   const [data, setData] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
-  const [open, setOpen] = useState(null)
-  const [editing, setEditing] = useState(null)
-  const [showCreate, setShowCreate] = useState(false)
   const [msg, setMsg] = useState(null)
 
   const load = async (p = page, ps = pageSize) => {
@@ -277,10 +277,9 @@ export function Lots() {
   useEffect(() => { load(page, pageSize) }, [page, pageSize, status])
   useEffect(() => {
     if (searchParams.get('new') === '1') {
-      setShowCreate(true)
-      setSearchParams({}, { replace: true })
+      nav('/lots/new', { replace: true })
     }
-  }, [searchParams, setSearchParams])
+  }, [searchParams, nav])
 
   const rows = data.items || []
 
@@ -315,9 +314,9 @@ export function Lots() {
       <Flash msg={msg} />
       <div className="card">
         <div className="card-header">
-          <h1 className="card-title">Quản lý Lô sản xuất & Phả hệ GS1</h1>
+          <h1 className="card-title">Quản lý Lô sản xuất &amp; Phả hệ GS1</h1>
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn sm" onClick={() => setShowCreate(true)}><Icon name="plus" size={14} /> Tạo lô mới</button>
+            <button type="button" className="btn sm" onClick={() => nav('/lots/new')}><Icon name="plus" size={14} /> Tạo lô mới</button>
           </div>
         </div>
         <div className="filter-bar">
@@ -334,15 +333,21 @@ export function Lots() {
           </div>
           <button type="button" className="btn ghost sm" onClick={() => { setPage(1); load(1, pageSize) }}><Icon name="search" size={14} /> Lọc dữ liệu</button>
         </div>
-        <div className="table-wrap">
-          <table>
+        <div className="table-wrap" data-no-row-detail="true">
+          <table data-no-row-detail="true">
             <thead>
               <tr><th>Mã lô</th><th>Sản phẩm</th><th>HS Code</th><th>Xuất xứ (GLN)</th><th className="right">Số lượng</th><th className="right">Sự kiện</th><th>Trạng thái</th><th>Ngày tạo</th><th className="right">Thao tác</th></tr>
             </thead>
             <tbody>
               {rows.map(l => (
-                <tr key={l.id} className="clickable" onClick={() => setOpen(l.id)}>
-                  <td className="mono" style={{ fontWeight: 600 }}>{l.code}</td>
+                <tr
+                  key={l.id}
+                  className="clickable"
+                  onClick={() => nav(`/lots/${encodeURIComponent(l.code)}`)}
+                  onDoubleClick={() => nav(`/lots/${encodeURIComponent(l.code)}`)}
+                  title="Nhấp để mở không gian chi tiết lô toàn trang"
+                >
+                  <td className="mono" style={{ fontWeight: 700, color: 'var(--brand)' }}>{l.code}</td>
                   <td>{l.productName}</td>
                   <td className="mono muted">{l.hsCode || '—'}</td>
                   <td className="muted cell-ellipsis" style={{ maxWidth: 185 }}>{l.origin || '—'}</td>
@@ -352,7 +357,7 @@ export function Lots() {
                   <td className="muted tnum">{fmtDate(l.createdAt)}</td>
                   <td className="right" onClick={e => e.stopPropagation()}>
                     <div className="row" style={{ justifyContent: 'flex-end', gap: 5 }}>
-                      <button type="button" className="btn gray xs" title="Sửa" onClick={() => setEditing(l)}><Icon name="edit" size={12} /></button>
+                      <button type="button" className="btn ghost xs" onClick={() => nav(`/lots/${encodeURIComponent(l.code)}`)}>Chi tiết</button>
                       <button type="button" className="btn gray xs" title="Xóa" onClick={e => removeLot(e, l.id, l.code)}><Icon name="trash" size={12} /></button>
                     </div>
                   </td>
@@ -365,292 +370,6 @@ export function Lots() {
         <Pager page={data.page} pageSize={pageSize} totalCount={data.totalCount} totalPages={data.totalPages}
           onPage={setPage} onPageSize={(ps) => { setPageSize(ps); setPage(1) }} />
       </div>
-
-      {open && <LotDetailDrawer id={open} onClose={() => setOpen(null)} onChanged={load} />}
-      {(showCreate || editing) && (
-        <LotFormModal
-          initial={editing}
-          onClose={() => { setShowCreate(false); setEditing(null) }}
-          onSaved={(text) => { setShowCreate(false); setEditing(null); setMsg({ ok: true, text }); load() }}
-        />
-      )}
     </>
-  )
-}
-
-export function LotDetailDrawer({ id, onClose, onChanged }) {
-  const nav = useNavigate()
-  const [l, setL] = useState(null)
-  const [ctes, setCtes] = useState([])
-  const [glns, setGlns] = useState([])
-  const [msg, setMsg] = useState(null)
-  const [ev, setEv] = useState({ cteId: '', glnId: '', bizStep: '', operator: '', note: '', kde: {} })
-  const [parent, setParent] = useState({ code: '', qty: '' })
-
-  const load = () => api.lot(id).then(r => setL(r.data))
-  useEffect(() => {
-    load()
-    api.ctes().then(r => setCtes(r.data))
-    api.glns().then(r => setGlns(r.data))
-  }, [id])
-
-  const flash = (ok, text) => { setMsg({ ok, text }); setTimeout(() => setMsg(null), 4000) }
-
-  if (!l) return <Drawer title="Đang tải chi tiết lô…" onClose={onClose}><p className="muted">Đang tải…</p></Drawer>
-
-  const cte = ctes.find(c => c.id === Number(ev.cteId))
-  const addEvent = async () => {
-    try {
-      const r = await api.addEvent(id, {
-        cteId: Number(ev.cteId),
-        glnId: ev.glnId ? Number(ev.glnId) : null,
-        bizStep: ev.bizStep || null,
-        operator: ev.operator,
-        note: ev.note,
-        kde: ev.kde
-      })
-      flash(true, r.data.msg)
-      setEv({ cteId: '', glnId: '', bizStep: '', operator: '', note: '', kde: {} })
-      await load()
-      onChanged()
-    } catch (e) { flash(false, e.message) }
-  }
-
-  const linkParent = async () => {
-    try {
-      const r = await api.link(id, { parentCode: parent.code, quantity: parent.qty ? Number(parent.qty) : null })
-      flash(true, r.data.msg)
-      setParent({ code: '', qty: '' })
-      await load()
-      onChanged()
-    } catch (e) { flash(false, e.message) }
-  }
-
-  const setStatus = async (status) => {
-    try {
-      const r = await api.setLotStatus(id, status)
-      flash(true, r.data.msg)
-      await load()
-      onChanged()
-    } catch (e) { flash(false, e.message) }
-  }
-
-  const statusSteps = [
-    { idx: 0, label: 'Đang mở' },
-    { idx: 1, label: 'Đã xuất' },
-    { idx: 2, label: 'Đã bán' }
-  ]
-
-  return (
-    <Drawer
-      title={`Lô ${l.code}`}
-      subtitle={`${l.productName}${l.hsCode ? ` · HS ${l.hsCode}` : ''}`}
-      badge={<Badge text={l.statusText} css={l.status === 0 ? 'primary' : l.status === 1 ? 'info' : l.status === 2 ? 'success' : 'danger'} />}
-      onClose={onClose}
-      footer={
-        <>
-          <div className="row" style={{ gap: 6 }}>
-            {l.status !== 1 && l.status !== 3 && <button type="button" className="btn ghost sm" onClick={() => setStatus(1)}>Xuất kho</button>}
-            {l.status !== 2 && l.status !== 3 && <button type="button" className="btn success sm" onClick={() => setStatus(2)}>Hoàn tất bán</button>}
-            {l.status !== 3 && <button type="button" className="btn danger sm" onClick={() => setStatus(3)}>Thu hồi lô</button>}
-          </div>
-          <div className="row" style={{ gap: 6 }}>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportLotCertificatePdf(l.id).catch(e => flash(false, e.message))}>
-              <Icon name="printer" size={14} /> PDF Chứng nhận
-            </button>
-            <button type="button" className="btn sm" onClick={() => { onClose(); nav(`/trace/${encodeURIComponent(l.code)}`) }}>
-              <Icon name="qr" size={14} /> Xem phả hệ công khai
-            </button>
-          </div>
-        </>
-      }
-    >
-      <Flash msg={msg} />
-      {l.parentRecallFlag && (
-        <div className="flash err">CẢNH BÁO PHẢ HỆ: {l.recallReason || 'Lô cha đang ở trạng thái thu hồi!'}</div>
-      )}
-
-      {l.status !== 3 && (
-        <div className="stepper">
-          {statusSteps.map((s, i) => (
-            <div key={s.idx} className={`step-node ${l.status > s.idx ? 'done' : l.status === s.idx ? 'active' : ''}`}>
-              <div className="step-dot">{l.status > s.idx ? '✓' : i + 1}</div>
-              <span className="step-label">{s.label}</span>
-              {i < statusSteps.length - 1 && <div className="step-line" />}
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="row" style={{ alignItems: 'flex-start', gap: 14, marginBottom: 12 }}>
-        <div style={{ flex: 1 }}>
-          <div className="dl" style={{ marginBottom: 0 }}>
-            <div className="dl-item"><span className="k">Mã lô GS1</span><span className="v mono">{l.code}</span></div>
-            <div className="dl-item"><span className="k">Sản phẩm</span><span className="v">{l.productName}</span></div>
-            <div className="dl-item"><span className="k">Xuất xứ GLN</span><span className="v">{l.origin || '—'}</span></div>
-            <div className="dl-item"><span className="k">Số lượng / FOB</span><span className="v tnum">{fmtNum(l.quantity)} {l.unit} · {fmtUsd(l.fobUnitValue)}</span></div>
-          </div>
-        </div>
-        <div style={{ textAlign: 'center', flexShrink: 0 }}>
-          <QrImg text={`${window.location.origin}/trace/${encodeURIComponent(l.code)}`} size={102} />
-          <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>QR Truy xuất</div>
-        </div>
-      </div>
-
-      {l.parents.length > 0 && (
-        <>
-          <div className="section-h">Nguyên liệu đầu vào (Lô cha)</div>
-          <div className="row" style={{ gap: 6, marginBottom: 10 }}>
-            {l.parents.map(p => <span key={p.id} className="badge primary mono">{p.code} · {p.productName}</span>)}
-          </div>
-        </>
-      )}
-
-      <div className="section-h">Hành trình sự kiện EPCIS ({l.events.length})</div>
-      <div className="timeline">
-        {l.events.map((e, i) => (
-          <div key={i} className="tl-item">
-            <div className="tl-dot" />
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <div className="row" style={{ gap: 6 }}>
-                <strong>{e.cteName}</strong>
-                {e.bizStep && <span className="badge info">{e.bizStep}</span>}
-              </div>
-              <span className="muted tnum" style={{ fontSize: 11.5 }}>{fmtDateTime(e.eventTime)}</span>
-            </div>
-            <div className="muted" style={{ fontSize: 12 }}>{e.gln || 'Chưa gắn GLN'}{e.operator ? ` · ${e.operator}` : ''}</div>
-            {e.eventHash && <div className="mono muted" style={{ fontSize: 10.5 }}>SHA256: {e.eventHash.slice(0, 18)}…</div>}
-            {parseKde(e.kde).length > 0 && (
-              <div className="row" style={{ gap: 5, marginTop: 4 }}>
-                {parseKde(e.kde).map(([k, v]) => <span key={k} className="pill">{k}: {v}</span>)}
-              </div>
-            )}
-          </div>
-        ))}
-        {l.events.length === 0 && <div className="muted">Chưa có sự kiện nào được ghi cho lô này.</div>}
-      </div>
-
-      <div className="card" style={{ background: 'var(--surface-subtle)', marginTop: 14 }}>
-        <div className="section-h" style={{ marginTop: 0 }}>Ghi nhận sự kiện CTE / EPCIS mới</div>
-        <div className="form-grid">
-          <Field label="Loại sự kiện (CTE) *">
-            <select value={ev.cteId} onChange={e => setEv({ ...ev, cteId: e.target.value, kde: {} })}>
-              <option value="">— Chọn sự kiện —</option>
-              {ctes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </Field>
-          <Field label="Bước EPCIS BizStep">
-            <select value={ev.bizStep} onChange={e => setEv({ ...ev, bizStep: e.target.value })}>
-              <option value="">— Tự động theo CTE —</option>
-              {BIZ_STEPS.map(b => <option key={b} value={b}>{b}</option>)}
-            </select>
-          </Field>
-          <Field label="Địa điểm (GLN)">
-            <select value={ev.glnId} onChange={e => setEv({ ...ev, glnId: e.target.value })}>
-              <option value="">— Chọn GLN —</option>
-              {glns.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-            </select>
-          </Field>
-          <Field label="Người thực hiện">
-            <input placeholder="VD: QC Cần Thơ" value={ev.operator} onChange={e => setEv({ ...ev, operator: e.target.value })} />
-          </Field>
-        </div>
-        {cte?.kdes?.length > 0 && (
-          <div className="form-grid" style={{ marginTop: 10 }}>
-            {cte.kdes.map(k => (
-              <Field key={k.id} label={`${k.label}${k.required ? ' *' : ''}${k.unit ? ` (${k.unit})` : ''}`}>
-                <input value={ev.kde[k.key] || ''} onChange={e => setEv({ ...ev, kde: { ...ev.kde, [k.key]: e.target.value } })} />
-              </Field>
-            ))}
-          </div>
-        )}
-        <div style={{ marginTop: 12 }}>
-          <button type="button" className="btn sm" onClick={addEvent} disabled={!ev.cteId}><Icon name="plus" size={14} /> Ghi sự kiện (Hash Chain)</button>
-        </div>
-      </div>
-
-      <div className="card" style={{ background: '#fffbeb', borderColor: '#fde68a', marginBottom: 0 }}>
-        <div className="row" style={{ alignItems: 'flex-end' }}>
-          <Field label="Liên kết lô nguyên liệu đầu vào (mã lô cha)">
-            <input placeholder="VD: LUA-DT-2026-001" value={parent.code} onChange={e => setParent({ ...parent, code: e.target.value })} />
-          </Field>
-          <Field label="SL tiêu thụ (Mass Balance)">
-            <input type="number" placeholder="Mặc định tự khớp" value={parent.qty} onChange={e => setParent({ ...parent, qty: e.target.value })} />
-          </Field>
-          <button type="button" className="btn warning sm" onClick={linkParent} disabled={!parent.code.trim()}>Liên kết phả hệ</button>
-        </div>
-      </div>
-    </Drawer>
-  )
-}
-
-function LotFormModal({ initial, onClose, onSaved }) {
-  const [glns, setGlns] = useState([])
-  const [f, setF] = useState({
-    code: initial?.code || '',
-    batchNumber: initial?.batchNumber || '',
-    productName: initial?.productName || '',
-    hsCode: initial?.hsCode || '',
-    unit: initial?.unit || 'kg',
-    quantity: initial?.quantity ?? 100,
-    fobUnitValue: initial?.fobUnitValue ?? 0,
-    originGlnId: initial?.originGlnId || ''
-  })
-  const [err, setErr] = useState('')
-  useEffect(() => { api.glns().then(r => setGlns(r.data)) }, [])
-  const up = (k, v) => setF({ ...f, [k]: v })
-  const save = async () => {
-    try {
-      if (!f.productName.trim()) { setErr('Vui lòng nhập tên sản phẩm.'); return }
-      const payload = {
-        ...f,
-        quantity: Number(f.quantity),
-        fobUnitValue: Number(f.fobUnitValue || 0),
-        originGlnId: f.originGlnId ? Number(f.originGlnId) : null
-      }
-      if (initial) {
-        const r = await api.updateLot(initial.id, payload)
-        onSaved(r.data.msg || 'Đã cập nhật lô.')
-      } else {
-        const r = await api.createLot(payload)
-        onSaved(r.data.msg || 'Đã tạo lô mới.')
-      }
-    } catch (e) { setErr(e.message) }
-  }
-  return (
-    <Modal title={initial ? `Chỉnh sửa lô ${initial.code}` : 'Tạo lô sản xuất mới'} onClose={onClose} footer={
-      <><button type="button" className="btn gray sm" onClick={onClose}>Hủy</button><button type="button" className="btn sm" onClick={save}>Lưu lô sản xuất</button></>
-    }>
-      {err && <Flash msg={{ ok: false, text: err }} />}
-      <div className="form-grid">
-        <Field label="Mã lô (để trống = tự sinh)">
-          <input disabled={!!initial} placeholder="VD: GAO-2026-009" value={f.code} onChange={e => up('code', e.target.value)} />
-        </Field>
-        <Field label="Số Batch / Sub-lot">
-          <input placeholder="VD: B-202604-A" value={f.batchNumber} onChange={e => up('batchNumber', e.target.value)} />
-        </Field>
-        <Field label="Tên sản phẩm *">
-          <input placeholder="VD: Gạo hữu cơ ST25" value={f.productName} onChange={e => up('productName', e.target.value)} />
-        </Field>
-        <Field label="Mã HS Code (6-8 số)">
-          <input placeholder="VD: 1006.30.99" value={f.hsCode} onChange={e => up('hsCode', e.target.value)} />
-        </Field>
-        <Field label="Số lượng">
-          <input type="number" min="0" value={f.quantity} onChange={e => up('quantity', e.target.value)} />
-        </Field>
-        <Field label="Đơn vị tính">
-          <input value={f.unit} onChange={e => up('unit', e.target.value)} />
-        </Field>
-        <Field label="Đơn giá FOB (USD)">
-          <input type="number" step="0.01" min="0" value={f.fobUnitValue} onChange={e => up('fobUnitValue', e.target.value)} />
-        </Field>
-        <Field label="Địa điểm xuất xứ (GLN)">
-          <select value={f.originGlnId} onChange={e => up('originGlnId', e.target.value)}>
-            <option value="">— Chọn địa điểm —</option>
-            {glns.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-          </select>
-        </Field>
-      </div>
-    </Modal>
   )
 }

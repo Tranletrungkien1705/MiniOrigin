@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { api, fmtDate, fmtDateTime, fmtUsd, CO_STATUSES, BIZ_STEPS, parseKde } from '../api'
-import { Icon, Badge, Flash, Field, Modal, Drawer, Pager } from '../components/Ui'
+import { Icon, Badge, Flash, Field, Modal, Pager } from '../components/Ui'
 import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 /* ── C/O Form E / Form D Certificate Workflow ────────────────────────────── */
 export function CoCertificates() {
+  const navigate = useNavigate()
   const [data, setData] = useState({ items: [], totalCount: 0, page: 1, pageSize: 15, totalPages: 1 })
   const [allCos, setAllCos] = useState([])
   const [q, setQ] = useState('')
@@ -12,8 +14,6 @@ export function CoCertificates() {
   const [formType, setFormType] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
-  const [selectedId, setSelectedId] = useState(null)
-  const [showCreate, setShowCreate] = useState(false)
   const [msg, setMsg] = useState(null)
 
   const load = async (p = page, ps = pageSize) => {
@@ -76,7 +76,7 @@ export function CoCertificates() {
             <div className="muted">Workflow chuẩn: Draft → Xác minh HS Code → Tính RVC (&ge;40%) → Phê duyệt → Cấp số C/O & In PDF</div>
           </div>
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn sm" onClick={() => setShowCreate(true)}><Icon name="plus" size={14} /> Lập hồ sơ C/O</button>
+            <button type="button" className="btn sm" onClick={() => navigate('/co/new')}><Icon name="plus" size={14} /> Lập hồ sơ C/O</button>
           </div>
         </div>
 
@@ -105,8 +105,8 @@ export function CoCertificates() {
           <button type="button" className="btn ghost sm" onClick={() => { setPage(1); load(1, pageSize) }}><Icon name="search" size={14} /> Lọc</button>
         </div>
 
-        <div className="table-wrap">
-          <table>
+        <div className="table-wrap" data-no-row-detail="true">
+          <table data-no-row-detail="true">
             <thead>
               <tr>
                 <th>Số C/O</th><th>Form / FTA</th><th>Mã lô · Sản phẩm</th><th>HS Code</th><th>Nước nhập</th>
@@ -115,8 +115,14 @@ export function CoCertificates() {
             </thead>
             <tbody>
               {rows.map(c => (
-                <tr key={c.id} className="clickable" onClick={() => setSelectedId(c.id)}>
-                  <td className="mono" style={{ fontWeight: 700 }}>{c.coNumber}</td>
+                <tr
+                  key={c.id}
+                  className="clickable"
+                  onClick={() => navigate(`/co/${encodeURIComponent(c.coNumber)}`)}
+                  onDoubleClick={() => navigate(`/co/${encodeURIComponent(c.coNumber)}`)}
+                  title="Nhấp để mở không gian chi tiết hồ sơ C/O toàn trang"
+                >
+                  <td className="mono" style={{ fontWeight: 700, color: 'var(--brand)' }}>{c.coNumber}</td>
                   <td><Badge text={`${c.formType} · ${c.ftaCode}`} css="primary" /></td>
                   <td>
                     <div className="mono" style={{ fontSize: 11.5, fontWeight: 600 }}>{c.lotCode}</div>
@@ -132,6 +138,7 @@ export function CoCertificates() {
                   <td><Badge text={c.statusText} css={c.statusCss} /></td>
                   <td className="right" onClick={e => e.stopPropagation()}>
                     <div className="row" style={{ justifyContent: 'flex-end', gap: 5 }}>
+                      <button type="button" className="btn ghost xs" onClick={() => navigate(`/co/${encodeURIComponent(c.coNumber)}`)}>Chi tiết</button>
                       <button type="button" className="btn ghost xs" title="PDF C/O" onClick={() => api.exportCoCertificatePdf(c.id).catch(err => setMsg({ ok: false, text: err.message }))}>PDF</button>
                       {c.status !== 4 && (
                         <button type="button" className="btn gray xs" title="Xóa" onClick={e => removeCo(e, c.id, c.coNumber)}><Icon name="trash" size={12} /></button>
@@ -147,296 +154,7 @@ export function CoCertificates() {
         <Pager page={data.page} pageSize={pageSize} totalCount={data.totalCount} totalPages={data.totalPages}
           onPage={setPage} onPageSize={(ps) => { setPageSize(ps); setPage(1) }} />
       </div>
-
-      {selectedId && <CoDetailDrawer id={selectedId} onClose={() => setSelectedId(null)} onChanged={() => load(page, pageSize)} />}
-      {showCreate && <CoCreateModal onClose={() => setShowCreate(false)} onCreated={(id) => { setShowCreate(false); setSelectedId(id); load(1, pageSize) }} />}
     </>
-  )
-}
-
-function CoDetailDrawer({ id, onClose, onChanged }) {
-  const [c, setC] = useState(null)
-  const [hsInput, setHsInput] = useState('')
-  const [rvc, setRvc] = useState({ fob: 0, vnm: 0, vom: 0, criterion: 'RVC' })
-  const [actor, setActor] = useState('')
-  const [rejectReason, setRejectReason] = useState('')
-  const [dossier, setDossier] = useState({ commercialInvoice: true, packingList: true, billOfLading: false, bomRvcTable: false, supplierDeclaration: false, processFlowchart: false })
-  const [xmlModal, setXmlModal] = useState('')
-  const [msg, setMsg] = useState(null)
-
-  const load = async () => {
-    const r = await api.co(id)
-    setC(r.data)
-    setHsInput(r.data.hsCode || '')
-    setRvc({ fob: r.data.fobTotalValue || 0, vnm: r.data.vnmTotalValue || 0, vom: r.data.vomTotalValue || 0, criterion: r.data.criterionUsed || 'RVC' })
-    try {
-      const dj = JSON.parse(r.data.dossierChecklistJson || '{}')
-      setDossier({
-        commercialInvoice: !!dj.commercialInvoice,
-        packingList: !!dj.packingList,
-        billOfLading: !!dj.billOfLading,
-        bomRvcTable: !!dj.bomRvcTable,
-        supplierDeclaration: !!dj.supplierDeclaration,
-        processFlowchart: !!dj.processFlowchart
-      })
-    } catch { /* ignore */ }
-  }
-  useEffect(() => { load() }, [id])
-
-  const run = async (fn) => {
-    try {
-      const r = await fn()
-      setMsg({ ok: true, text: r.data.msg })
-      await load()
-      onChanged()
-    } catch (e) {
-      setMsg({ ok: false, text: e.message })
-      await load()
-    }
-  }
-
-  if (!c) return <Drawer title="Đang tải hồ sơ C/O…" onClose={onClose}><p className="muted">Đang tải…</p></Drawer>
-
-  const steps = ['Draft', 'HS Verified', 'RVC >=40%', 'Approved', 'Issued']
-  const curIdx = c.status <= 4 ? c.status : 1
-  const previewRvc = Number(rvc.fob) > 0 ? (((Number(rvc.fob) - Number(rvc.vnm)) / Number(rvc.fob)) * 100).toFixed(2) : '0.00'
-
-  return (
-    <Drawer
-      title={`C/O ${c.coNumber}`}
-      subtitle={`${c.formType} (${c.ftaCode}) · Lô ${c.lotCode}`}
-      badge={<Badge text={c.statusText} css={c.statusCss} />}
-      onClose={onClose}
-      footer={
-        <>
-          <div className="row" style={{ gap: 6 }}>
-            {c.status < 5 && (
-              <>
-                <input style={{ width: 170, padding: '4px 8px', fontSize: 12 }} placeholder="Lý do từ chối/thu hồi..." value={rejectReason} onChange={e => setRejectReason(e.target.value)} />
-                <button type="button" className="btn danger sm" onClick={() => run(() => api.rejectCo(c.id, { reason: rejectReason }))}>
-                  {c.status === 4 ? 'Thu hồi C/O' : 'Từ chối'}
-                </button>
-              </>
-            )}
-          </div>
-          <div className="row" style={{ gap: 6 }}>
-            <button type="button" className="btn ghost sm" onClick={() => api.getCoEcosysXml(c.id).then(setXmlModal).catch(e => setMsg({ ok: false, text: e.message }))}>
-              <Icon name="file" size={14} /> XML ECOSYS
-            </button>
-            <button type="button" className="btn ghost sm" onClick={() => api.exportCoDossierPdf(c.id).catch(e => setMsg({ ok: false, text: e.message }))}>
-              <Icon name="printer" size={14} /> Hồ sơ PDF
-            </button>
-            <button type="button" className="btn sm" onClick={() => api.exportCoCertificatePdf(c.id).catch(e => setMsg({ ok: false, text: e.message }))}>
-              <Icon name="printer" size={14} /> C/O PDF
-            </button>
-          </div>
-        </>
-      }
-    >
-      <Flash msg={msg} />
-      {c.rejectionReason && <div className="flash err">Lý do từ chối/thu hồi: {c.rejectionReason}</div>}
-
-      <div className="stepper">
-        {steps.map((lbl, idx) => (
-          <div key={lbl} className={`step-node ${c.status > idx && c.status <= 4 ? 'done' : curIdx === idx ? 'active' : ''}`}>
-            <div className="step-dot">{c.status > idx && c.status <= 4 ? '✓' : idx + 1}</div>
-            <span className="step-label">{lbl}</span>
-            {idx < steps.length - 1 && <div className="step-line" />}
-          </div>
-        ))}
-      </div>
-
-      <div className="dl">
-        <div className="dl-item"><span className="k">Sản phẩm</span><span className="v">{c.productName}</span></div>
-        <div className="dl-item"><span className="k">HS Code / PSR</span><span className="v mono">{c.hsCode} ({c.criterionUsed})</span></div>
-        <div className="dl-item"><span className="k">Thuế MFN &rarr; FTA</span><span className="v tnum">{c.mfnDutyRatePct}% &rarr; {c.ftaDutyRatePct}%</span></div>
-        <div className="dl-item"><span className="k">Tiết kiệm thuế ước tính</span><span className="v tnum" style={{ color: 'var(--ok)' }}>{fmtUsd(c.dutySavedAmount)}</span></div>
-      </div>
-
-      {/* Step 1: HS Code Verify */}
-      <div className="card" style={{ background: 'var(--surface-subtle)' }}>
-        <div className="section-h" style={{ marginTop: 0 }}>Bước 1: Xác minh HS Code & Biểu thuế FTA</div>
-        <div className="row" style={{ alignItems: 'flex-end' }}>
-          <Field label="Mã HS Code (tối thiểu 6 chữ số)">
-            <input value={hsInput} onChange={e => setHsInput(e.target.value)} placeholder="VD: 9405.21.90" />
-          </Field>
-          <Field label="Chuyên viên xác minh">
-            <input value={actor} onChange={e => setActor(e.target.value)} placeholder="Chuyên viên XNK" />
-          </Field>
-          <button type="button" className="btn sm" disabled={c.status >= 3} onClick={() => run(() => api.verifyCoHs(c.id, { hsCode: hsInput, actor }))}>
-            Xác minh HS Code
-          </button>
-        </div>
-        {c.verifiedBy && <div className="muted" style={{ marginTop: 6 }}>Đã xác minh bởi: <strong>{c.verifiedBy}</strong> ({fmtDateTime(c.verifiedAt)})</div>}
-      </div>
-
-      {/* Step 2: Calculate RVC */}
-      <div className="card" style={{ background: 'var(--surface-subtle)' }}>
-        <div className="section-h" style={{ marginTop: 0 }}>Bước 2: Tính Hàm lượng Giá trị Khu vực — RVC = ((FOB - VNM) / FOB) &times; 100%</div>
-        <div className="form-grid">
-          <Field label="Tổng giá trị FOB (USD)">
-            <input type="number" step="0.01" value={rvc.fob} onChange={e => setRvc({ ...rvc, fob: e.target.value })} />
-          </Field>
-          <Field label="VNM - NVL không xuất xứ (USD)">
-            <input type="number" step="0.01" value={rvc.vnm} onChange={e => setRvc({ ...rvc, vnm: e.target.value })} />
-          </Field>
-          <Field label="VOM - NVL có xuất xứ (USD)">
-            <input type="number" step="0.01" value={rvc.vom} onChange={e => setRvc({ ...rvc, vom: e.target.value })} />
-          </Field>
-          <Field label="Tiêu chí">
-            <select value={rvc.criterion} onChange={e => setRvc({ ...rvc, criterion: e.target.value })}>
-              <option value="RVC">RVC (&ge;{c.rvcThresholdPct}%)</option>
-              <option value="WO">WO (Xuất xứ thuần túy)</option>
-              <option value="CTC">CTC / CTH (Chuyển đổi mã HS)</option>
-            </select>
-          </Field>
-        </div>
-        <div className="row" style={{ justifyContent: 'space-between', marginTop: 10 }}>
-          <div className="tnum">
-            Dự tính Build-Down: <strong style={{ color: Number(previewRvc) >= c.rvcThresholdPct ? 'var(--ok)' : 'var(--err)' }}>{previewRvc}%</strong>
-            <span className="muted"> (Ngưỡng {c.formType}: &ge;{c.rvcThresholdPct}%)</span>
-          </div>
-          <button type="button" className="btn sm" disabled={c.status === 0 || c.status >= 4}
-            onClick={() => run(() => api.calcCoRvc(c.id, { fobTotalValue: Number(rvc.fob), vnmTotalValue: Number(rvc.vnm), vomTotalValue: Number(rvc.vom), criterion: rvc.criterion }))}>
-            Tính & Lưu RVC
-          </button>
-        </div>
-      </div>
-
-      {/* Step 3 & 4: Approve -> Issue */}
-      <div className="card" style={{ background: 'var(--brand-soft)', borderColor: 'var(--brand-border)' }}>
-        <div className="section-h" style={{ marginTop: 0 }}>Bước 3 & 4: Phê duyệt Compliance & Cấp số C/O chính thức</div>
-        <div className="row" style={{ justifyContent: 'space-between' }}>
-          <div className="muted">
-            {c.approvedBy ? `Đã duyệt bởi ${c.approvedBy} lúc ${fmtDateTime(c.approvedAt)}` : 'Yêu cầu RvcCalculated (>=40%) để mở khóa phê duyệt.'}
-            {c.issuedAt ? ` · Đã cấp số ${c.coNumber} (${fmtDateTime(c.issuedAt)})` : ''}
-          </div>
-          <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn warning sm" disabled={c.status !== 2} onClick={() => run(() => api.approveCo(c.id, { actor: actor || 'Trưởng phòng XNK' }))}>
-              Phê duyệt C/O
-            </button>
-            <button type="button" className="btn success sm" disabled={c.status !== 3} onClick={() => run(() => api.issueCo(c.id, { actor }))}>
-              Cấp C/O chính thức
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Bộ chứng từ Dossier & SHA-256 Verification Hash */}
-      <div className="card" style={{ marginBottom: 0 }}>
-        <div className="section-h" style={{ marginTop: 0 }}>
-          <span>Bộ chứng từ Kiểm định Xuất xứ (Dossier · Lưu trữ 5 năm)</span>
-          {c.verificationHash && <span className="pill mono">Hash: {c.verificationHash}</span>}
-        </div>
-        <div className="form-grid" style={{ marginBottom: 10 }}>
-          {[
-            ['commercialInvoice', 'Hóa đơn thương mại (Invoice)'],
-            ['packingList', 'Phiếu đóng gói (Packing List)'],
-            ['billOfLading', 'Vận đơn (B/L / AWB)'],
-            ['bomRvcTable', 'Bảng kê BOM & Tính RVC'],
-            ['supplierDeclaration', 'Cam kết xuất xứ NCC (LTSD)'],
-            ['processFlowchart', 'Sơ đồ quy trình sản xuất']
-          ].map(([k, lbl]) => (
-            <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 7, margin: 0 }}>
-              <input type="checkbox" checked={!!dossier[k]} onChange={e => setDossier({ ...dossier, [k]: e.target.checked })} />
-              <span>{lbl}</span>
-            </label>
-          ))}
-        </div>
-        <button type="button" className="btn ghost sm" onClick={() => run(() => api.updateCoDossier(c.id, dossier))}>
-          Lưu Bộ chứng từ & Cập nhật Verification Hash
-        </button>
-      </div>
-
-      {xmlModal && (
-        <Modal wide title={`XML ECOSYS — ${c.coNumber}`} onClose={() => setXmlModal('')} footer={
-          <>
-            <button type="button" className="btn ghost sm" onClick={() => navigator.clipboard?.writeText(xmlModal)}>Copy XML</button>
-            <button type="button" className="btn sm" onClick={() => {
-              const blob = new Blob([xmlModal], { type: 'application/xml;charset=utf-8' })
-              const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = `${c.coNumber}-ecosys.xml`; a.click(); URL.revokeObjectURL(u)
-            }}>Tải tệp .xml</button>
-          </>
-        }>
-          <pre className="mono" style={{ fontSize: 11.5, background: '#0f172a', color: '#e2e8f0', padding: 14, borderRadius: 8, overflowX: 'auto', maxHeight: 420 }}>{xmlModal}</pre>
-        </Modal>
-      )}
-    </Drawer>
-  )
-}
-
-function CoCreateModal({ onClose, onCreated }) {
-  const [lots, setLots] = useState([])
-  const [f, setF] = useState({ formType: 'Form E', ftaCode: 'ACFTA', lotId: '', lotCode: '', productName: '', hsCode: '', destinationCountry: 'CN', fobTotalValue: 10000, vnmTotalValue: 4000, vomTotalValue: 6000 })
-  const [err, setErr] = useState('')
-
-  useEffect(() => { api.lots().then(r => setLots(r.data)) }, [])
-
-  const pickLot = (lotId) => {
-    const lot = lots.find(x => x.id === Number(lotId))
-    if (!lot) { setF({ ...f, lotId: '' }); return }
-    const fob = lot.fobUnitValue > 0 ? Number((lot.fobUnitValue * lot.quantity).toFixed(2)) : f.fobTotalValue
-    setF({ ...f, lotId: lot.id, lotCode: lot.code, productName: lot.productName, hsCode: lot.hsCode || '', fobTotalValue: fob })
-  }
-
-  const save = async () => {
-    try {
-      if (!f.lotCode.trim() && !f.productName.trim()) { setErr('Cần chọn lô hoặc nhập tên sản phẩm.'); return }
-      const r = await api.createCo({
-        ...f,
-        lotId: f.lotId ? Number(f.lotId) : null,
-        fobTotalValue: Number(f.fobTotalValue),
-        vnmTotalValue: Number(f.vnmTotalValue),
-        vomTotalValue: Number(f.vomTotalValue)
-      })
-      onCreated(r.data.id)
-    } catch (e) { setErr(e.message) }
-  }
-
-  return (
-    <Modal title="Lập hồ sơ C/O Form E / Form D mới" onClose={onClose} footer={
-      <><button type="button" className="btn gray sm" onClick={onClose}>Hủy</button><button type="button" className="btn sm" onClick={save}>Khởi tạo hồ sơ C/O</button></>
-    }>
-      {err && <Flash msg={{ ok: false, text: err }} />}
-      <div className="form-grid">
-        <Field label="Chọn Lô sản xuất (tự điền)">
-          <select value={f.lotId} onChange={e => pickLot(e.target.value)}>
-            <option value="">— Nhập thủ công / chọn lô —</option>
-            {lots.map(l => <option key={l.id} value={l.id}>{l.code} — {l.productName}</option>)}
-          </select>
-        </Field>
-        <Field label="Form C/O">
-          <select value={f.formType} onChange={e => {
-            const ft = e.target.value
-            const fta = ft === 'Form D' ? 'ATIGA' : ft === 'Form RCEP' ? 'RCEP' : ft.includes('EUR') ? 'EVFTA' : 'ACFTA'
-            setF({ ...f, formType: ft, ftaCode: fta })
-          }}>
-            <option value="Form E">Form E (ACFTA)</option>
-            <option value="Form D">Form D (ATIGA)</option>
-            <option value="Form RCEP">Form RCEP</option>
-            <option value="EUR.1 / REX">EUR.1 (EVFTA)</option>
-          </select>
-        </Field>
-        <Field label="Tên sản phẩm *">
-          <input value={f.productName} onChange={e => setF({ ...f, productName: e.target.value })} />
-        </Field>
-        <Field label="Mã lô">
-          <input value={f.lotCode} onChange={e => setF({ ...f, lotCode: e.target.value })} />
-        </Field>
-        <Field label="Mã HS Code">
-          <input placeholder="VD: 9405.21.90" value={f.hsCode} onChange={e => setF({ ...f, hsCode: e.target.value })} />
-        </Field>
-        <Field label="Thị trường nhập khẩu">
-          <input placeholder="VD: CN, SG, JP, EU" value={f.destinationCountry} onChange={e => setF({ ...f, destinationCountry: e.target.value })} />
-        </Field>
-        <Field label="Tổng FOB (USD)">
-          <input type="number" value={f.fobTotalValue} onChange={e => setF({ ...f, fobTotalValue: e.target.value })} />
-        </Field>
-        <Field label="VNM dự kiến (USD)">
-          <input type="number" value={f.vnmTotalValue} onChange={e => setF({ ...f, vnmTotalValue: e.target.value })} />
-        </Field>
-      </div>
-    </Modal>
   )
 }
 
