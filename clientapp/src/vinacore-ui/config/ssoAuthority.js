@@ -42,3 +42,7 @@ export function ssoUrl(path = '') {
   const base = getSsoAuthority();
   return `${base}${path}`;
 }
+
+export function envSsoAuthority() {
+  return getSsoAuthority();
+}
