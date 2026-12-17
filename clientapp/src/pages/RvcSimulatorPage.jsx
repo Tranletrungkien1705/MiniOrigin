@@ -371,12 +371,14 @@ export function RvcSimulatorPage() {
               <div className="f-item">
                 <label>Sản phẩm cần mô phỏng BOM</label>
                 <select value={simReq.productId} onChange={e => setSimReq({ ...simReq, productId: e.target.value })}>
+                  <option value="">— Chọn sản phẩm —</option>
                   {products.map(p => <option key={p.id} value={p.id}>{p.code} — {p.name} ({fmtUsd(p.fobUnitPrice)})</option>)}
                 </select>
               </div>
               <div className="f-item" style={{ maxWidth: 190 }}>
                 <label>Hiệp định áp dụng cộng gộp</label>
                 <select value={simReq.ftaCode} onChange={e => setSimReq({ ...simReq, ftaCode: e.target.value })}>
+                  <option value="">— Chọn FTA —</option>
                   {ftas.map(f => <option key={f.code} value={f.code}>{f.code} — {f.coFormName}</option>)}
                 </select>
               </div>
@@ -474,6 +476,7 @@ export function RvcSimulatorPage() {
               <div className="f-item" style={{ minWidth: 230 }}>
                 <label>Chọn Lô sản xuất thực tế (Mass Balance)</label>
                 <select value={selectedLotId} onChange={e => setSelectedLotId(e.target.value)}>
+                  <option value="">— Chọn lô sản xuất —</option>
                   {lots.map(l => <option key={l.id} value={l.id}>{l.code} — {l.productName}</option>)}
                 </select>
               </div>

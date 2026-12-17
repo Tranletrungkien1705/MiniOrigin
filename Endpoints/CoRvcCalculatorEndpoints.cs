@@ -39,6 +39,8 @@ public static class CoRvcCalculatorEndpoints
             store.EnsureInitialized();
 
         var group = app.MapGroup("/api/v1/co-rvc");
+        if (app.Services.GetService<Microsoft.AspNetCore.Authorization.IAuthorizationService>() != null)
+            group.RequireAuthorization();
 
         group.MapGet("/summary", async (CancellationToken ct) =>
         {

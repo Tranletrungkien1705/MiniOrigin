@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiniOrigin.Data;
 using MiniOrigin.Models;
@@ -6,6 +7,7 @@ using QRCoder;
 
 namespace MiniOrigin.Controllers;
 
+[Authorize]
 [ApiController]
 [Route("api/v1")]
 [Produces("application/json")]

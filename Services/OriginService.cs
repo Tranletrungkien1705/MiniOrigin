@@ -346,7 +346,7 @@ public class OriginService(AppDbContext db) : IOriginService
                 ? query.Where(l => EF.Functions.ILike(l.Code, pat) || EF.Functions.ILike(l.ProductName, pat))
                 : query.Where(l => EF.Functions.Like(l.Code, pat) || EF.Functions.Like(l.ProductName, pat));
         }
-        return query.OrderByDescending(l => l.Id).ToListAsync();
+        return query.AsNoTracking().OrderByDescending(l => l.Id).ToListAsync();
     }
 
     public Task<Lot?> GetLotAsync(int id) =>
@@ -553,7 +553,7 @@ public class OriginService(AppDbContext db) : IOriginService
         if (!string.IsNullOrWhiteSpace(q))
         {
             var k = q.Trim().ToLowerInvariant();
-            var list = await query.OrderByDescending(e => e.EventTime).ThenByDescending(e => e.Id).ToListAsync();
+            var list = await query.AsNoTracking().OrderByDescending(e => e.EventTime).ThenByDescending(e => e.Id).ToListAsync();
             return list.Where(e =>
                 (e.Lot?.Code?.Contains(k, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 e.CteName.Contains(k, StringComparison.OrdinalIgnoreCase) ||
@@ -561,7 +561,7 @@ public class OriginService(AppDbContext db) : IOriginService
                 (e.Operator?.Contains(k, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (e.Note?.Contains(k, StringComparison.OrdinalIgnoreCase) ?? false)).ToList();
         }
-        return await query.OrderByDescending(e => e.EventTime).ThenByDescending(e => e.Id).ToListAsync();
+        return await query.AsNoTracking().OrderByDescending(e => e.EventTime).ThenByDescending(e => e.Id).ToListAsync();
     }
 
     // ── FTA / HS / BOM ──────────────────────────────────────────────────────
@@ -787,7 +787,7 @@ public class OriginService(AppDbContext db) : IOriginService
         // If BOM exists and caller didn't override VNM/VOM explicitly (both 0), pull from Product BOM
         if (vnmTotal == 0 && vomTotal == 0 && ex.ProductId.HasValue)
         {
-            var bom = await db.BomItems.Where(b => b.ProductId == ex.ProductId.Value).ToListAsync();
+            var bom = await db.BomItems.AsNoTracking().Where(b => b.ProductId == ex.ProductId.Value).ToListAsync();
             if (bom.Count > 0)
             {
                 var lot = ex.LotId.HasValue ? await db.Lots.FirstOrDefaultAsync(l => l.Id == ex.LotId.Value) : null;

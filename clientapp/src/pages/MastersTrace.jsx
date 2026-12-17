@@ -1251,7 +1251,8 @@ export function Trace() {
         </div>
         <div className="form-grid" style={{ alignItems: 'flex-end' }}>
           <Field label="Chọn nhanh từ danh sách Lô sản xuất">
-            <select value={code} onChange={e => { setCode(e.target.value); doTrace(e.target.value) }}>
+            <select value={code} onChange={e => { setCode(e.target.value); if (e.target.value) doTrace(e.target.value) }}>
+              <option value="">— Chọn lô sản xuất —</option>
               {lots.map(l => (
                 <option key={l.id} value={l.code}>
                   {l.code} — {l.productName} ({l.statusText})

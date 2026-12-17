@@ -62,7 +62,7 @@ static bool IsPublicRoute(PathString p) =>
 var gatePolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
     .RequireAssertion(c =>
     {
-        if (c.User.Identity?.IsAuthenticated == true) return true;
+        if (c.User.Identities.Any(i => i.IsAuthenticated)) return true;
         var http = c.Resource switch
         {
             HttpContext h => h,
@@ -106,7 +106,11 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         }
     };
 });
-builder.Services.AddAuthorization(o => o.FallbackPolicy = gatePolicy);
+builder.Services.AddAuthorization(o =>
+{
+    o.DefaultPolicy = gatePolicy;
+    o.FallbackPolicy = gatePolicy;
+});
 builder.Services.AddSingleton<StartupSeedState>();
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
@@ -182,7 +186,11 @@ app.Use(async (ctx, next) =>
         {
             ctx.RequestServices.GetRequiredService<ITenantContext>().OrgId = org.Id;
             if (!string.IsNullOrWhiteSpace(headerKey))
-                ctx.User.AddIdentity(new ClaimsIdentity(new[] { new Claim("org_id", org.Id.ToString()), new Claim("auth_method", "apikey") }, "ApiKey"));
+            {
+                var apiKeyIdentity = new ClaimsIdentity(new[] { new Claim("org_id", org.Id.ToString()), new Claim("auth_method", "apikey") }, "ApiKey");
+                if (ctx.User.Identity?.IsAuthenticated == true) ctx.User.AddIdentity(apiKeyIdentity);
+                else ctx.User = new ClaimsPrincipal(apiKeyIdentity);
+            }
         }
     }
     await next();
@@ -208,12 +216,12 @@ app.MapVinaSsoAuthEndpoints(o =>
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.MapGet("/healthz", () => Results.Ok(new { status = "ok", seeded = seedState.IsReady }));
+app.MapGet("/healthz", () => Results.Ok(new { status = "ok", seeded = seedState.IsReady })).AllowAnonymous();
 app.MapGet("/api/summary", async (IOriginService svc) =>
 {
     var d = await svc.DashboardAsync();
     return Results.Ok(new { lots = d.Lots, events = d.Events, ctes = d.Ctes, glns = d.Glns });
-});
+}).RequireAuthorization();
 
 app.MapGet("/api/trace/{code}", async (string code, IOriginService svc) =>
 {
@@ -234,7 +242,7 @@ app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
     var org = new Org { Code = "ORG-" + Guid.NewGuid().ToString("N")[..4].ToUpperInvariant(), Name = dto.Name.Trim(), ApiKey = "origin_" + Guid.NewGuid().ToString("N") };
     db.Orgs.Add(org); await db.SaveChangesAsync();
     return Results.Ok(new { orgId = org.Id, apiKey = org.ApiKey });
-});
+}).RequireAuthorization();
 
 app.MapPost("/api/import/glns", async (List<ImportGlnDto> rows, AppDbContext db, ITenantContext tc) =>
 {
@@ -251,7 +259,7 @@ app.MapPost("/api/import/glns", async (List<ImportGlnDto> rows, AppDbContext db,
     }
     await db.SaveChangesAsync();
     return Results.Ok(new { added, skipped, total = added + skipped });
-});
+}).RequireAuthorization();
 
 app.MapPost("/api/import/products", async (List<ImportOriginProdDto> rows, AppDbContext db, ITenantContext tc) =>
 {
@@ -268,7 +276,7 @@ app.MapPost("/api/import/products", async (List<ImportOriginProdDto> rows, AppDb
     }
     await db.SaveChangesAsync();
     return Results.Ok(new { added, skipped, total = added + skipped });
-});
+}).RequireAuthorization();
 
 app.MapPost("/api/import/lots", async (List<ImportLotDto> rows, AppDbContext db, ITenantContext tc) =>
 {
@@ -298,7 +306,7 @@ app.MapPost("/api/import/lots", async (List<ImportLotDto> rows, AppDbContext db,
     }
     await db.SaveChangesAsync();
     return Results.Ok(new { added, skipped, total = added + skipped });
-});
+}).RequireAuthorization();
 
 app.MapPost("/api/v1/auth/workspace-session", (
     OriginWorkspaceReq req,
@@ -324,7 +332,7 @@ app.MapControllers();
 app.MapCoRvcCalculatorEndpoints(conn);
 app.MapVinaConsentEndpoints();
 app.MapVinaCopilotEndpoints("/api/v1/copilot", OriginActorAuth.ResolveActor);
-app.MapFallbackToFile("index.html");
+app.MapFallbackToFile("index.html").AllowAnonymous();
 app.Run();
 
 record RegisterOrgDto(string Name);

@@ -116,7 +116,9 @@ function Layout({ orgState, reloadOrgs }) {
         setSession(prev => ({ ...prev, ...data, checked: true }))
         return data
       }
-    } catch {}
+    } catch (e) {
+      console.warn('[MiniOrigin] fetchSession failed:', e?.message || e)
+    }
     setSession(prev => ({ ...prev, authenticated: false, checked: true }))
     return null
   }, [])
@@ -127,7 +129,9 @@ function Layout({ orgState, reloadOrgs }) {
       const res = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' })
       const data = await res.json().catch(() => ({}))
       ssoLogoutUrl = data?.ssoLogoutUrl || null
-    } catch {}
+    } catch (e) {
+      flash(false, `Đăng xuất SSO gặp lỗi: ${e?.message || 'Không thể kết nối máy chủ'}`)
+    }
     setSession(prev => ({ ...prev, authenticated: false, checked: true, name: null, email: null, tenant: null, roles: [] }))
     if (ssoLogoutUrl) {
       window.location.assign(ssoLogoutUrl)
@@ -141,7 +145,9 @@ function Layout({ orgState, reloadOrgs }) {
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
       body: JSON.stringify({ role: nextRole, fullName: `Chuyên viên ${nextRole}`, email: 'xnk@miniorigin.vn' })
-    }).catch(() => {})
+    }).catch(e => {
+      console.warn('[MiniOrigin] workspace-session failed:', e?.message || e)
+    })
   }
 
   useEffect(() => {
@@ -173,7 +179,7 @@ function Layout({ orgState, reloadOrgs }) {
 
   useEffect(() => {
     if (session.authenticated) {
-      try { sessionStorage.removeItem('vc_sso_retried') } catch {}
+      try { sessionStorage.removeItem('vc_sso_retried') } catch (e) { console.debug('sessionStorage remove failed:', e?.message) }
       reloadOrgs?.()
       return
     }
@@ -185,12 +191,14 @@ function Layout({ orgState, reloadOrgs }) {
     try {
       if (sessionStorage.getItem('vc_sso_retried') !== '1') {
         const t = setTimeout(() => {
-          try { sessionStorage.setItem('vc_sso_retried', '1') } catch {}
+          try { sessionStorage.setItem('vc_sso_retried', '1') } catch (e) { console.debug('sessionStorage set failed:', e?.message) }
           startSsoLogin()
         }, 1200)
         return () => clearTimeout(t)
       }
-    } catch {}
+    } catch (e) {
+      console.debug('sessionStorage unavailable:', e?.message)
+    }
   }, [isPublicRoute, session.checked, session.authenticated, ssoError, startSsoLogin])
 
   const activeMod = useMemo(() => MODULES.find(m => m.match(loc.pathname)) || MODULES[0], [loc.pathname])
