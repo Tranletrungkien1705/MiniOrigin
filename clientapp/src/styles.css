@@ -117,9 +117,9 @@ input[type="checkbox"], input[type="radio"] { width: auto; accent-color: var(--b
 
 /* Tables & Overflow Safety */
 .table-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: var(--radius); background: #fff; }
-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-thead th { position: sticky; top: 0; background: #f8fafc; color: #334155; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-tbody td { padding: 9px 10px; border-bottom: 1px solid #f1f5f9; color: var(--text); vertical-align: middle; }
+table { width: 100%; min-width: 0; border-collapse: collapse; font-size: 12.5px; }
+thead th { position: sticky; top: 0; background: #f8fafc; color: #334155; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--border); white-space: normal; overflow-wrap: break-word; line-height: 1.3; }
+tbody td { padding: 8px 8px; border-bottom: 1px solid #f1f5f9; color: var(--text); vertical-align: middle; overflow-wrap: break-word; }
 tbody tr:last-child td { border-bottom: none; }
 tbody tr.clickable { cursor: pointer; transition: background .12s; }
 tbody tr.clickable:hover { background: var(--brand-soft); }
@@ -241,4 +241,42 @@ tbody tr.clickable:hover .row-arrow { color: var(--brand); transform: translateX
 @media print {
   .vsky-topbar, .vc-subbar, .no-print { display: none !important; }
   .vsky-main, .content-body { padding: 0 !important; max-width: none !important; }
+}
+
+@media (min-width: 1025px) {
+  body .table-wrap > table,
+  body .table-wrap table,
+  body .vc-table-wrap > table,
+  body .vc-table-wrap table {
+    width: 100%;
+    min-width: 0;
+  }
+  body .table-wrap thead th,
+  body .table-wrap th,
+  body .vc-table-wrap thead th,
+  body .vc-table-wrap th {
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: break-word;
+    line-height: 1.3;
+    padding: 7px 7px;
+  }
+  body .table-wrap tbody td,
+  body .table-wrap td,
+  body .vc-table-wrap tbody td,
+  body .vc-table-wrap td {
+    white-space: normal;
+    overflow-wrap: break-word;
+    word-break: normal;
+    padding: 7px 7px;
+  }
+  body .table-wrap .badge,
+  body .table-wrap .pill,
+  body .vc-table-wrap .badge,
+  body .vc-table-wrap .pill {
+    white-space: normal;
+    text-align: left;
+    line-height: 1.25;
+    max-width: 100%;
+  }
 }
