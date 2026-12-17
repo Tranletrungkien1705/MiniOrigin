@@ -15,24 +15,28 @@
   ],
   "rewrites": [
     {
+      "source": "/api/auth/:path*",
+      "destination": "https://miniorigin-huug.onrender.com/api/auth/:path*?vcOrigin=https%3A%2F%2Fvinacore-miniorigin.vercel.app"
+    },
+    {
       "source": "/api/:path*",
       "destination": "https://miniorigin-huug.onrender.com/api/:path*"
     },
     {
       "source": "/sso-signin",
-      "destination": "https://miniorigin-huug.onrender.com/sso-signin"
+      "destination": "https://miniorigin-huug.onrender.com/sso-signin?vcOrigin=https%3A%2F%2Fvinacore-miniorigin.vercel.app"
     },
     {
       "source": "/sso-handoff",
-      "destination": "https://miniorigin-huug.onrender.com/sso-handoff"
+      "destination": "https://miniorigin-huug.onrender.com/sso-handoff?vcOrigin=https%3A%2F%2Fvinacore-miniorigin.vercel.app"
     },
     {
       "source": "/auth/:path*",
-      "destination": "https://miniorigin-huug.onrender.com/auth/:path*"
+      "destination": "https://miniorigin-huug.onrender.com/auth/:path*?vcOrigin=https%3A%2F%2Fvinacore-miniorigin.vercel.app"
     },
     {
       "source": "/oauth/:path*",
-      "destination": "https://miniorigin-huug.onrender.com/oauth/:path*"
+      "destination": "https://miniorigin-huug.onrender.com/oauth/:path*?vcOrigin=https%3A%2F%2Fvinacore-miniorigin.vercel.app"
     },
     {
       "source": "/connect/:path*",
