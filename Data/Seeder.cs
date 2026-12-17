@@ -266,27 +266,41 @@ public static class Seeder
         int gtinSeq = 1;
         foreach (var (code, name, unit, hs, cat, wt, yld, rule, fob) in prodSpecs)
         {
+            var svgImg = BuildProductSvgDataUrl(code, name);
             if (!prodMap.TryGetValue(code, out var p))
             {
                 p = new Product
                 {
                     OrgId = orgId, Code = code, Name = name, Unit = unit,
                     Gtin14 = "0" + OriginService.ComputeGs1WithCheckDigit("893500" + gtinSeq.ToString("D6")),
-                    HsCode = hs, Category = cat, NetWeightKg = wt, StandardYieldPct = yld, DefaultOriginRule = rule, FobUnitPrice = fob
+                    HsCode = hs, Category = cat, NetWeightKg = wt, StandardYieldPct = yld, DefaultOriginRule = rule, FobUnitPrice = fob,
+                    ImageUrl = svgImg
                 };
                 db.Products.Add(p);
                 prodMap[code] = p;
                 prodAdded = true;
             }
-            else if (string.IsNullOrWhiteSpace(p.HsCode))
+            else if (string.IsNullOrWhiteSpace(p.HsCode) || string.IsNullOrWhiteSpace(p.ImageUrl))
             {
                 p.Gtin14 ??= "0" + OriginService.ComputeGs1WithCheckDigit("893500" + gtinSeq.ToString("D6"));
-                p.HsCode = hs; p.Category = cat; p.NetWeightKg = wt; p.StandardYieldPct = yld; p.DefaultOriginRule = rule; p.FobUnitPrice = fob;
+                if (string.IsNullOrWhiteSpace(p.HsCode))
+                {
+                    p.HsCode = hs; p.Category = cat; p.NetWeightKg = wt; p.StandardYieldPct = yld; p.DefaultOriginRule = rule; p.FobUnitPrice = fob;
+                }
+                p.ImageUrl ??= svgImg;
                 prodAdded = true;
             }
             gtinSeq++;
         }
         if (prodAdded) await db.SaveChangesAsync();
+
+        static string BuildProductSvgDataUrl(string code, string name)
+        {
+            var c = System.Security.SecurityElement.Escape(code.Length > 12 ? code[..12] : code) ?? "SP";
+            var n = System.Security.SecurityElement.Escape(name.Length > 22 ? name[..22] : name) ?? "GS1";
+            var svg = $"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 100'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='#ecfdf5'/><stop offset='100%' stop-color='#a7f3d0'/></linearGradient></defs><rect width='160' height='100' rx='12' fill='url(#g)' stroke='#065f46' stroke-opacity='0.35'/><text x='14' y='40' font-family='Segoe UI,Arial,sans-serif' font-size='15' font-weight='800' fill='#065f46'>{c}</text><text x='14' y='64' font-family='Segoe UI,Arial,sans-serif' font-size='10.5' font-weight='600' fill='#1e293b'>{n}</text></svg>";
+            return "data:image/svg+xml;utf8," + Uri.EscapeDataString(svg);
+        }
 
         // Backfill BOM items for key products (idempotent per product)
         var existingBomProdIds = (await db.BomItems.IgnoreQueryFilters().Where(b => b.OrgId == orgId).Select(b => b.ProductId).Distinct().ToListAsync()).ToHashSet();

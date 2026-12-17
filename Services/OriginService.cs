@@ -315,6 +315,8 @@ public class OriginService(AppDbContext db) : IOriginService
         ex.StandardYieldPct = p.StandardYieldPct > 0 ? p.StandardYieldPct : ex.StandardYieldPct;
         ex.DefaultOriginRule = string.IsNullOrWhiteSpace(p.DefaultOriginRule) ? ex.DefaultOriginRule : p.DefaultOriginRule;
         ex.FobUnitPrice = p.FobUnitPrice;
+        if (p.ImageUrl != null) ex.ImageUrl = string.IsNullOrWhiteSpace(p.ImageUrl) ? null : p.ImageUrl.Trim();
+        if (p.MediaUrls != null) ex.MediaUrls = string.IsNullOrWhiteSpace(p.MediaUrls) ? null : p.MediaUrls.Trim();
         ex.IsActive = p.IsActive;
         ex.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();

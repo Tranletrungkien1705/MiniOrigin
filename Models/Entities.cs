@@ -87,6 +87,8 @@ public class Product : IOrgOwned
     public decimal StandardYieldPct { get; set; } = 95m;
     public string DefaultOriginRule { get; set; } = "RVC(40%)";
     public decimal FobUnitPrice { get; set; }
+    public string? ImageUrl { get; set; }
+    public string? MediaUrls { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

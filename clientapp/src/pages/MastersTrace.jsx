@@ -4,6 +4,29 @@ import { api, fmtDateTime, fmtUsd, GLNTYPES } from '../api'
 import { Icon, Badge, Flash, Field, Modal, Drawer, QrImg, Pager } from '../components/Ui'
 import { useVinaPageExport } from '../vinacore-ui/index.js'
 
+function splitMediaList(raw = '') {
+  const s = String(raw || '').trim()
+  if (!s) return []
+  return s.split(/(?:\r?\n|;\s*(?=https?:|data:|\/)|,\s*(?=https?:|data:|\/))/i).map(x => x.trim()).filter(Boolean)
+}
+
+function isVideoMediaSrc(src = '') {
+  const s = String(src || '').trim()
+  return /^data:video\//i.test(s) || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(s)
+}
+
+function isPdfMediaSrc(src = '') {
+  const s = String(src || '').trim()
+  return /^data:application\/pdf/i.test(s) || /\.pdf(\?|$)/i.test(s)
+}
+
+function buildProductSvgDataUrl(code = '', name = '') {
+  const c = String(code || 'GS1').slice(0, 12).replace(/[<>&"']/g, '')
+  const n = String(name || 'Sản phẩm GS1').slice(0, 22).replace(/[<>&"']/g, '')
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ecfdf5"/><stop offset="100%" stop-color="#a7f3d0"/></linearGradient></defs><rect width="160" height="100" rx="12" fill="url(#g)" stroke="#065f46" stroke-opacity="0.35"/><text x="14" y="40" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="800" fill="#065f46">${c}</text><text x="14" y="64" font-family="Segoe UI,Arial,sans-serif" font-size="10.5" font-weight="600" fill="#1e293b">${n}</text></svg>`
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
+}
+
 /* ── Products & BOM Master ────────────────────────────────────────────────── */
 export function Products() {
   const nav = useNavigate()
@@ -74,10 +97,21 @@ export function Products() {
 
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Mã SP / GTIN-14</th><th>Tên sản phẩm</th><th>Nhóm hàng</th><th>HS Code</th><th className="right">FOB ($)</th><th>Quy tắc PSR</th><th>ĐVT</th><th className="right">Thao tác</th></tr></thead>
+            <thead><tr><th>Ảnh</th><th>Mã SP / GTIN-14</th><th>Tên sản phẩm</th><th>Nhóm hàng</th><th>HS Code</th><th className="right">FOB ($)</th><th>Quy tắc PSR</th><th>ĐVT</th><th className="right">Thao tác</th></tr></thead>
             <tbody>
               {rows.map(p => (
                 <tr key={p.id} className="clickable" onClick={() => setSelected(p)}>
+                  <td>
+                    <img
+                      src={splitMediaList(p.imageUrl)[0] || buildProductSvgDataUrl(p.code, p.name)}
+                      alt={p.name}
+                      style={{ width: 52, height: 34, objectFit: 'cover', borderRadius: 6, border: '1px solid var(--border)', display: 'block', background: '#ecfdf5' }}
+                      onError={e => {
+                        const fb = buildProductSvgDataUrl(p.code, p.name)
+                        if (e.currentTarget.src !== fb) e.currentTarget.src = fb
+                      }}
+                    />
+                  </td>
                   <td>
                     <div className="mono" style={{ fontWeight: 700 }}>{p.code}</div>
                     {p.gtin14 && <div className="mono muted" style={{ fontSize: 10.5 }}>{p.gtin14}</div>}
@@ -96,7 +130,7 @@ export function Products() {
                   </td>
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={8} className="muted" style={{ padding: 20 }}>Chưa có sản phẩm.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={9} className="muted" style={{ padding: 20 }}>Chưa có sản phẩm.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -104,7 +138,7 @@ export function Products() {
           onPage={setPage} onPageSize={(ps) => { setPageSize(ps); setPage(1) }} />
       </div>
 
-      {selected && <ProductBomDrawer product={selected} onClose={() => setSelected(null)} onCreateLot={() => { setSelected(null); nav('/lots?new=1') }} />}
+      {selected && <ProductBomDrawer product={selected} onClose={() => setSelected(null)} onSaved={() => load()} onCreateLot={() => { setSelected(null); nav('/lots?new=1') }} />}
       {(showCreate || editing) && (
         <ProductModal initial={editing} onClose={() => { setShowCreate(false); setEditing(null) }}
           onSaved={(text) => { setShowCreate(false); setEditing(null); setMsg({ ok: true, text }); load() }} />
@@ -113,13 +147,56 @@ export function Products() {
   )
 }
 
-function ProductBomDrawer({ product, onClose, onCreateLot }) {
+function ProductBomDrawer({ product, onClose, onSaved, onCreateLot }) {
   const [bom, setBom] = useState([])
   const [f, setF] = useState({ componentName: '', componentHsCode: '', originCountryCode: 'VN', isOriginating: true, qtyPerUnit: 1, unitCost: 1 })
+  const [imageDraft, setImageDraft] = useState(product.imageUrl || '')
+  const [mediaDraft, setMediaDraft] = useState(product.mediaUrls || '')
+  const [savingMedia, setSavingMedia] = useState(false)
   const [msg, setMsg] = useState(null)
 
   const loadBom = () => api.productBom(product.id).then(r => setBom(r.data))
-  useEffect(() => { loadBom() }, [product.id])
+  useEffect(() => {
+    loadBom()
+    setImageDraft(product.imageUrl || '')
+    setMediaDraft(product.mediaUrls || '')
+  }, [product.id])
+
+  const saveMedia = async () => {
+    setSavingMedia(true)
+    try {
+      await api.updateProduct(product.id, {
+        code: product.code,
+        gtin14: product.gtin14,
+        name: product.name,
+        hsCode: product.hsCode,
+        category: product.category,
+        unit: product.unit,
+        netWeightKg: product.netWeightKg,
+        standardYieldPct: product.standardYieldPct,
+        defaultOriginRule: product.defaultOriginRule,
+        fobUnitPrice: product.fobUnitPrice,
+        imageUrl: imageDraft,
+        mediaUrls: mediaDraft,
+        isActive: product.isActive,
+      })
+      setMsg({ ok: true, text: 'Đã lưu ảnh, video và tài liệu PDF cho sản phẩm.' })
+      onSaved?.()
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+    finally { setSavingMedia(false) }
+  }
+
+  const readFileTo = (ev, setter, append = false) => {
+    const file = ev.target.files?.[0]
+    ev.target.value = ''
+    if (!file) return
+    const rd = new FileReader()
+    rd.onload = () => {
+      const val = String(rd.result || '')
+      setter(prev => (append && prev ? `${prev}\n${val}` : val))
+    }
+    rd.readAsDataURL(file)
+  }
 
   const add = async () => {
     try {
@@ -137,16 +214,65 @@ function ProductBomDrawer({ product, onClose, onCreateLot }) {
   const vnm = bom.filter(x => !x.isOriginating).reduce((s, x) => s + x.qtyPerUnit * x.unitCost, 0)
   const vom = bom.filter(x => x.isOriginating).reduce((s, x) => s + x.qtyPerUnit * x.unitCost, 0)
   const rvcPct = product.fobUnitPrice > 0 ? (((product.fobUnitPrice - vnm) / product.fobUnitPrice) * 100).toFixed(1) : '—'
+  const primaryImg = splitMediaList(imageDraft)[0] || buildProductSvgDataUrl(product.code, product.name)
+  const mediaList = splitMediaList(mediaDraft)
 
   return (
     <Drawer title={product.name} subtitle={`Mã SP: ${product.code} · HS ${product.hsCode || 'N/A'}`}
       footer={<button type="button" className="btn sm" onClick={onCreateLot}>Tạo lô sản xuất từ sản phẩm</button>} onClose={onClose}>
       <Flash msg={msg} />
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 12, padding: 10, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface-subtle)' }}>
+        <img
+          src={primaryImg}
+          alt={product.name}
+          style={{ width: 96, height: 64, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)', background: '#ecfdf5', flexShrink: 0 }}
+          onError={e => {
+            const fb = buildProductSvgDataUrl(product.code, product.name)
+            if (e.currentTarget.src !== fb) e.currentTarget.src = fb
+          }}
+        />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: 14 }}>{product.name}</div>
+          <div className="muted mono" style={{ fontSize: 12 }}>{product.code} · {product.gtin14 || 'Chưa có GTIN-14'}</div>
+        </div>
+      </div>
       <div className="dl">
         <div className="dl-item"><span className="k">GTIN-14</span><span className="v mono">{product.gtin14 || '—'}</span></div>
         <div className="dl-item"><span className="k">FOB đơn vị</span><span className="v tnum">{fmtUsd(product.fobUnitPrice)}</span></div>
         <div className="dl-item"><span className="k">BOM VOM / VNM</span><span className="v tnum">{fmtUsd(vom)} / {fmtUsd(vnm)}</span></div>
         <div className="dl-item"><span className="k">RVC Ước tính BOM</span><span className="v tnum" style={{ color: Number(rvcPct) >= 40 ? 'var(--ok)' : 'var(--warn)' }}>{rvcPct}%</span></div>
+      </div>
+
+      <div className="section-h">Ảnh sản phẩm, Video kiểm định &amp; Hồ sơ PDF</div>
+      <div className="card" style={{ background: 'var(--surface-subtle)', marginBottom: 14 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+          <input style={{ flex: 1, minWidth: 200 }} value={imageDraft} onChange={e => setImageDraft(e.target.value)} placeholder="URL ảnh sản phẩm (https://, data:image/...)" />
+          <label className="btn ghost xs" style={{ margin: 0, cursor: 'pointer' }}>
+            + Chọn ảnh
+            <input type="file" accept="image/*" style={{ display: 'none' }} onChange={ev => readFileTo(ev, setImageDraft, false)} />
+          </label>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+          <input style={{ flex: 1, minWidth: 200 }} value={mediaDraft} onChange={e => setMediaDraft(e.target.value)} placeholder="URL Video MP4/WebM hoặc Tài liệu PDF (ngăn cách ; hoặc xuống dòng)" />
+          <label className="btn ghost xs" style={{ margin: 0, cursor: 'pointer' }}>
+            + Chọn Video / PDF
+            <input type="file" accept="video/mp4,video/webm,.pdf,application/pdf,image/*" style={{ display: 'none' }} onChange={ev => readFileTo(ev, setMediaDraft, true)} />
+          </label>
+          <button type="button" className="btn sm" disabled={savingMedia} onClick={saveMedia}>{savingMedia ? 'Đang lưu...' : 'Lưu Media'}</button>
+        </div>
+        {mediaList.length > 0 && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+            {mediaList.map((src, i) =>
+              isVideoMediaSrc(src) ? (
+                <video key={i} src={src} controls preload="metadata" style={{ width: '100%', maxHeight: 210, borderRadius: 10, background: '#0f172a' }} />
+              ) : isPdfMediaSrc(src) ? (
+                <a key={i} href={src} target="_blank" rel="noreferrer" className="btn ghost xs">Tài liệu PDF #{i + 1} ↗</a>
+              ) : (
+                <img key={i} src={src} alt={`Ảnh SP ${i + 1}`} style={{ width: 96, height: 64, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)' }} />
+              )
+            )}
+          </div>
+        )}
       </div>
 
       <div className="section-h">Định mức nguyên phụ liệu cấu thành (BOM)</div>
@@ -195,7 +321,8 @@ function ProductModal({ initial, onClose, onSaved }) {
     code: initial?.code || '', gtin14: initial?.gtin14 || '', name: initial?.name || '',
     hsCode: initial?.hsCode || '', category: initial?.category || 'Điện tử', unit: initial?.unit || 'cái',
     fobUnitPrice: initial?.fobUnitPrice ?? 0, defaultOriginRule: initial?.defaultOriginRule || 'RVC(40%)',
-    netWeightKg: initial?.netWeightKg ?? 1, standardYieldPct: initial?.standardYieldPct ?? 98, isActive: initial?.isActive ?? true
+    netWeightKg: initial?.netWeightKg ?? 1, standardYieldPct: initial?.standardYieldPct ?? 98,
+    imageUrl: initial?.imageUrl || '', mediaUrls: initial?.mediaUrls || '', isActive: initial?.isActive ?? true
   })
   const [err, setErr] = useState('')
   const save = async () => {
@@ -220,6 +347,48 @@ function ProductModal({ initial, onClose, onSaved }) {
         <Field label="Đơn vị tính"><input value={f.unit} onChange={e => setF({ ...f, unit: e.target.value })} /></Field>
         <Field label="Đơn giá FOB (USD)"><input type="number" step="0.01" value={f.fobUnitPrice} onChange={e => setF({ ...f, fobUnitPrice: e.target.value })} /></Field>
         <Field label="Quy tắc xuất xứ PSR"><input value={f.defaultOriginRule} onChange={e => setF({ ...f, defaultOriginRule: e.target.value })} /></Field>
+        <div style={{ gridColumn: '1 / -1' }}>
+          <label>Ảnh sản phẩm (URL hoặc chọn tệp)</label>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input style={{ flex: 1, minWidth: 220 }} value={f.imageUrl} onChange={e => setF({ ...f, imageUrl: e.target.value })} placeholder="Dán URL ảnh PNG/JPG/SVG hoặc chọn tệp..." />
+            <label className="btn ghost sm" style={{ margin: 0, cursor: 'pointer' }}>
+              + Chọn ảnh
+              <input type="file" accept="image/*" style={{ display: 'none' }} onChange={ev => {
+                const file = ev.target.files?.[0]; ev.target.value = ''; if (!file) return
+                const rd = new FileReader(); rd.onload = () => setF(p => ({ ...p, imageUrl: String(rd.result || '') })); rd.readAsDataURL(file)
+              }} />
+            </label>
+          </div>
+          {f.imageUrl && (
+            <img src={splitMediaList(f.imageUrl)[0] || f.imageUrl} alt="Xem trước sản phẩm" style={{ marginTop: 8, maxWidth: 160, maxHeight: 100, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)' }} />
+          )}
+        </div>
+        <div style={{ gridColumn: '1 / -1' }}>
+          <label>Video MP4 / Hồ sơ PDF chứng nhận xuất xứ</label>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input style={{ flex: 1, minWidth: 220 }} value={f.mediaUrls} onChange={e => setF({ ...f, mediaUrls: e.target.value })} placeholder="Dán URL Video MP4/WebM hoặc PDF (ngăn cách ; hoặc xuống dòng)..." />
+            <label className="btn ghost sm" style={{ margin: 0, cursor: 'pointer' }}>
+              + Chọn Video / PDF
+              <input type="file" accept="video/mp4,video/webm,.pdf,application/pdf,image/*" style={{ display: 'none' }} onChange={ev => {
+                const file = ev.target.files?.[0]; ev.target.value = ''; if (!file) return
+                const rd = new FileReader(); rd.onload = () => { const v = String(rd.result || ''); setF(p => ({ ...p, mediaUrls: p.mediaUrls ? `${p.mediaUrls}\n${v}` : v })) }; rd.readAsDataURL(file)
+              }} />
+            </label>
+          </div>
+          {f.mediaUrls && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+              {splitMediaList(f.mediaUrls).map((src, i) =>
+                isVideoMediaSrc(src) ? (
+                  <video key={i} src={src} controls preload="metadata" style={{ maxWidth: 280, maxHeight: 160, borderRadius: 8, background: '#0f172a' }} />
+                ) : isPdfMediaSrc(src) ? (
+                  <a key={i} href={src} target="_blank" rel="noreferrer" className="btn ghost xs">Tài liệu PDF #{i + 1} ↗</a>
+                ) : (
+                  <img key={i} src={src} alt={`Tệp ${i + 1}`} style={{ width: 96, height: 64, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)' }} />
+                )
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </Modal>
   )

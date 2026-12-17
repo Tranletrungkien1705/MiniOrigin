@@ -39,7 +39,7 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
             .Select(p => new
             {
                 p.Id, p.Code, p.Gtin14, p.Name, p.HsCode, p.Category, p.Unit,
-                p.NetWeightKg, p.StandardYieldPct, p.DefaultOriginRule, p.FobUnitPrice, p.IsActive, p.UpdatedAt
+                p.NetWeightKg, p.StandardYieldPct, p.DefaultOriginRule, p.FobUnitPrice, p.ImageUrl, p.MediaUrls, p.IsActive, p.UpdatedAt
             }).ToList();
         return page.HasValue ? Ok(OriginService.Paginate(all, page.Value, pageSize ?? 15)) : Ok(all);
     }
@@ -54,7 +54,7 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
             NetWeightKg = r.NetWeightKg > 0 ? r.NetWeightKg : 1m,
             StandardYieldPct = r.StandardYieldPct > 0 ? r.StandardYieldPct : 95m,
             DefaultOriginRule = r.DefaultOriginRule ?? "RVC(40%)",
-            FobUnitPrice = r.FobUnitPrice, IsActive = r.IsActive
+            FobUnitPrice = r.FobUnitPrice, ImageUrl = r.ImageUrl, MediaUrls = r.MediaUrls, IsActive = r.IsActive
         });
         return ok ? Ok(new { ok, msg, id }) : BadRequest(new { error = msg });
     }
@@ -68,7 +68,7 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
             Category = r.Category ?? "Tổng hợp", Unit = r.Unit,
             NetWeightKg = r.NetWeightKg, StandardYieldPct = r.StandardYieldPct,
             DefaultOriginRule = r.DefaultOriginRule ?? "RVC(40%)",
-            FobUnitPrice = r.FobUnitPrice, IsActive = r.IsActive
+            FobUnitPrice = r.FobUnitPrice, ImageUrl = r.ImageUrl, MediaUrls = r.MediaUrls, IsActive = r.IsActive
         });
         return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
     }
@@ -680,7 +680,7 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
 
 public record DashDto(int Lots, int Events, int Ctes, int Glns, List<object> Recent);
 
-public class ProductReq { public string? Code { get; set; } public string? Gtin14 { get; set; } public string? Name { get; set; } public string? HsCode { get; set; } public string? Category { get; set; } public string? Unit { get; set; } public decimal NetWeightKg { get; set; } = 1; public decimal StandardYieldPct { get; set; } = 95; public string? DefaultOriginRule { get; set; } public decimal FobUnitPrice { get; set; } public bool IsActive { get; set; } = true; }
+public class ProductReq { public string? Code { get; set; } public string? Gtin14 { get; set; } public string? Name { get; set; } public string? HsCode { get; set; } public string? Category { get; set; } public string? Unit { get; set; } public decimal NetWeightKg { get; set; } = 1; public decimal StandardYieldPct { get; set; } = 95; public string? DefaultOriginRule { get; set; } public decimal FobUnitPrice { get; set; } public string? ImageUrl { get; set; } public string? MediaUrls { get; set; } public bool IsActive { get; set; } = true; }
 public class BomItemReq { public string? ComponentName { get; set; } public string? ComponentHsCode { get; set; } public string? OriginCountryCode { get; set; } public bool IsOriginating { get; set; } = true; public decimal QtyPerUnit { get; set; } = 1; public decimal UnitCost { get; set; } }
 public class CteReq { public string Name { get; set; } = ""; public string? Code { get; set; } public string? Icon { get; set; } public int Ordinal { get; set; } public string? EpcisEventType { get; set; } public string? BizStepUri { get; set; } }
 public class KdeReq { public string Key { get; set; } = ""; public string Label { get; set; } = ""; public string? DataType { get; set; } public string? Unit { get; set; } public decimal? MinValue { get; set; } public decimal? MaxValue { get; set; } public bool Required { get; set; } public int Ordinal { get; set; } }

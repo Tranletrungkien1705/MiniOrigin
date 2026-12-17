@@ -98,7 +98,11 @@ export function Dashboard() {
       count: `${bi?.summary?.avgRvcPct ?? 0}%`,
       countLabel: 'RVC TB',
       status: (bi?.summary?.avgRvcPct ?? 0) >= 40 ? 'ok' : 'warn',
-      to: '/rvc-simulator?tab=mass-balance'
+      to: '/rvc-simulator?tab=mass-balance',
+      passLabel: 'Bước 4 · Nộp C/O ECOSYS',
+      passRoute: '/co-certificates',
+      failLabel: 'Điều chỉnh Định mức BOM',
+      failRoute: '/products'
     },
     {
       id: 'b4', stepNo: 4, phase: 'approve',
@@ -109,7 +113,11 @@ export function Dashboard() {
       countLabel: 'hồ sơ chờ',
       pendingCount: meta.pendingCo,
       status: meta.pendingCo > 0 ? 'warn' : 'ok',
-      to: '/co-certificates'
+      to: '/co-certificates',
+      passLabel: 'Bước 5 · Quản lý Lô VNACCS',
+      passRoute: '/customs',
+      failLabel: 'Kiểm tra Hồ sơ RVC',
+      failRoute: '/co-rvc'
     },
     {
       id: 'b5', stepNo: 5, phase: 'process',
@@ -120,7 +128,11 @@ export function Dashboard() {
       countLabel: 'nợ C/O',
       pendingCount: meta.coDebt,
       status: meta.overdueDebt > 0 ? 'danger' : meta.coDebt > 0 ? 'warn' : 'ok',
-      to: '/customs'
+      to: '/customs',
+      passLabel: 'Bước 7 · Tiết kiệm Thuế',
+      passRoute: '/reports',
+      failLabel: 'Bước 6 · Khóa Lô Recall',
+      failRoute: '/trace'
     },
     {
       id: 'b6', stepNo: 6, phase: 'finance',
@@ -149,7 +161,7 @@ export function Dashboard() {
         subtitle="Lọc theo vai trò phụ trách hoặc nhấp 1 chạm để đi thẳng tới màn hình/tab nghiệp vụ thực tế."
         steps={workflowSteps}
         activeStepId="b1"
-        onSelectStep={(step) => step?.to && nav(step.to)}
+        onSelectStep={(step) => (step?.route || step?.to) && nav(step.route || step.to)}
       />
 
       <div className="kpi-grid">
