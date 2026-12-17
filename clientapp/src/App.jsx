@@ -10,6 +10,7 @@ import CoDetailPage from './pages/CoDetailPage'
 import LotDetailPage from './pages/LotDetailPage'
 import { Products, Glns, Ctes, FtasHs, Orgs, Trace } from './pages/MastersTrace'
 import { RvcSimulatorPage } from './pages/RvcSimulatorPage'
+import { CoRvcDossierPage } from './pages/CoRvcDossierPage'
 import { CustomsPage } from './pages/CustomsPage'
 
 const MODULES = [
@@ -33,8 +34,9 @@ const MODULES = [
   },
   {
     key: 'ops', label: 'RVC, C/O & Hải quan', icon: 'cert', path: '/co-certificates',
-    match: (p) => p.startsWith('/rvc-simulator') || p.startsWith('/co-certificates') || p.startsWith('/co/') || p.startsWith('/customs') || p.startsWith('/lots'),
+    match: (p) => p.startsWith('/co-rvc') || p.startsWith('/rvc-simulator') || p.startsWith('/co-certificates') || p.startsWith('/co/') || p.startsWith('/customs') || p.startsWith('/lots'),
     subs: [
+      { to: '/co-rvc', label: 'Tính RVC & Hồ sơ e-C/O', icon: 'cert', group: 'Xử lý hồ sơ C/O' },
       { to: '/rvc-simulator', label: 'Tính tỷ lệ nội địa (≥40%)', icon: 'sliders', group: 'Xử lý hồ sơ C/O' },
       { to: '/co-certificates', label: 'Duyệt & cấp giấy chứng nhận C/O', icon: 'cert', group: 'Xử lý hồ sơ C/O' },
       { to: '/customs', label: 'Hải quan & C/O nợ 30 ngày', icon: 'shield', group: 'Xử lý hồ sơ C/O' },
@@ -232,6 +234,7 @@ function Layout({ orgState, reloadOrgs }) {
     const all = [
       { label: 'Bảng điều khiển tổng quan', cat: 'Điều hành', to: '/' },
       { label: 'Báo cáo Origin Compliance BI', cat: 'Điều hành', to: '/reports' },
+      { label: 'Tính RVC & Hồ sơ e-C/O đa FTA (NĐ 31/2018)', cat: 'Nghiệp vụ', to: '/co-rvc' },
       { label: 'Quy trình Chứng nhận C/O Form E / Form D', cat: 'Nghiệp vụ', to: '/co-certificates' },
       { label: 'Mô phỏng tỷ lệ nội địa đa hiệp định', cat: 'Nghiệp vụ', to: '/rvc-simulator' },
       { label: 'Quản lý Tờ khai Hải quan VNACCS & Nợ C/O', cat: 'Nghiệp vụ', to: '/customs' },
@@ -249,7 +252,7 @@ function Layout({ orgState, reloadOrgs }) {
     return q ? all.filter(x => x.label.toLowerCase().includes(q) || x.cat.toLowerCase().includes(q)) : all
   }, [cmdQ])
 
-  const EXPORT_ROUTES = ['/lots', '/co-certificates', '/co', '/customs', '/epcis', '/reports', '/products', '/glns', '/ctes', '/masters/ftas', '/masters/products', '/masters/glns', '/masters/ctes']
+  const EXPORT_ROUTES = ['/co-rvc', '/lots', '/co-certificates', '/co', '/customs', '/epcis', '/reports', '/products', '/glns', '/ctes', '/masters/ftas', '/masters/products', '/masters/glns', '/masters/ctes']
   const exportAllowed = EXPORT_ROUTES.some(r => loc.pathname === r || loc.pathname.startsWith(`${r}/`))
   const canExcel = exportAllowed && !!exportConfig?.onExportExcel
   const canPdf = exportAllowed && !!exportConfig?.onExportPdf
@@ -513,6 +516,7 @@ export default function App() {
           <Route path="co-certificates" element={<CoCertificates />} />
           <Route path="co/new" element={<CoDetailPage />} />
           <Route path="co/:coNumber" element={<CoDetailPage />} />
+          <Route path="co-rvc" element={<CoRvcDossierPage />} />
           <Route path="rvc-simulator" element={<RvcSimulatorPage />} />
           <Route path="customs" element={<CustomsPage />} />
           <Route path="epcis" element={<EpcisTimeline />} />

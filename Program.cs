@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using MiniOrigin.Data;
+using MiniOrigin.Endpoints;
 using MiniOrigin.Models;
 using MiniOrigin.Services;
 using Serilog;
@@ -320,6 +321,7 @@ app.MapPost("/api/v1/auth/workspace-session", (
 });
 
 app.MapControllers();
+app.MapCoRvcCalculatorEndpoints(conn);
 app.MapVinaConsentEndpoints();
 app.MapVinaCopilotEndpoints("/api/v1/copilot", OriginActorAuth.ResolveActor);
 app.MapFallbackToFile("index.html");

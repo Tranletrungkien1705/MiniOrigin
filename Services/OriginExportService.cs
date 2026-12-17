@@ -36,21 +36,21 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
 {
     public async Task<byte[]> ExportOriginExcelAsync()
     {
-        var lots = await db.Lots
+        var lots = await db.Lots.AsNoTracking()
             .Include(l => l.OriginGln)
             .Include(l => l.Events)
             .OrderByDescending(l => l.Id)
             .ToListAsync();
 
-        var events = await db.Events
+        var events = await db.Events.AsNoTracking()
             .Include(e => e.Lot)
             .OrderBy(e => e.LotId)
             .ThenBy(e => e.Sequence)
             .ThenBy(e => e.EventTime)
             .ToListAsync();
 
-        var links = await db.LotLinks.ToListAsync();
-        var cos = await db.CoCertificates.ToListAsync();
+        var links = await db.LotLinks.AsNoTracking().ToListAsync();
+        var cos = await db.CoCertificates.AsNoTracking().ToListAsync();
         var lotMap = lots.ToDictionary(l => l.Id, l => l);
 
         using var wb = new XLWorkbook();
@@ -142,11 +142,11 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
     public async Task<byte[]> ExportOriginPdfAsync()
     {
         var orgName = await ResolveOrgNameAsync();
-        var lots = await db.Lots.Include(l => l.OriginGln).Include(l => l.Events).OrderByDescending(l => l.Id).ToListAsync();
-        var ctes = await db.Ctes.OrderBy(c => c.Ordinal).ToListAsync();
-        var glns = await db.Glns.OrderBy(g => g.Name).ToListAsync();
-        var cos = await db.CoCertificates.OrderByDescending(c => c.Id).ToListAsync();
-        var events = await db.Events.Include(e => e.Lot).OrderByDescending(e => e.EventTime).Take(30).ToListAsync();
+        var lots = await db.Lots.AsNoTracking().Include(l => l.OriginGln).Include(l => l.Events).OrderByDescending(l => l.Id).ToListAsync();
+        var ctes = await db.Ctes.AsNoTracking().OrderBy(c => c.Ordinal).ToListAsync();
+        var glns = await db.Glns.AsNoTracking().OrderBy(g => g.Name).ToListAsync();
+        var cos = await db.CoCertificates.AsNoTracking().OrderByDescending(c => c.Id).ToListAsync();
+        var events = await db.Events.AsNoTracking().Include(e => e.Lot).OrderByDescending(e => e.EventTime).Take(30).ToListAsync();
 
         using var pdf = new LowMemPdfWriter(
             "MINIORIGIN GS1 · TRUY XUẤT NGUỒN GỐC & CHỨNG NHẬN XUẤT XỨ C/O",
@@ -211,8 +211,8 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
         if (lot == null) return null;
 
         var orgName = await ResolveOrgNameAsync();
-        var parentIds = await db.LotLinks.Where(x => x.ChildLotId == lotId).Select(x => x.ParentLotId).ToListAsync();
-        var parents = await db.Lots.Include(p => p.OriginGln).Where(p => parentIds.Contains(p.Id)).ToListAsync();
+        var parentIds = await db.LotLinks.AsNoTracking().Where(x => x.ChildLotId == lotId).Select(x => x.ParentLotId).ToListAsync();
+        var parents = await db.Lots.AsNoTracking().Include(p => p.OriginGln).Where(p => parentIds.Contains(p.Id)).ToListAsync();
         var orderedEvents = lot.Events.OrderBy(e => e.Sequence).ThenBy(e => e.EventTime).ToList();
 
         using var pdf = new LowMemPdfWriter(
@@ -313,9 +313,9 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
         if (co == null) return null;
         var orgName = await ResolveOrgNameAsync();
         var bom = co.ProductId.HasValue
-            ? await db.BomItems.Where(b => b.ProductId == co.ProductId.Value).ToListAsync()
+            ? await db.BomItems.AsNoTracking().Where(b => b.ProductId == co.ProductId.Value).ToListAsync()
             : new List<ProductBomItem>();
-        var customs = await db.CustomsDeclarations
+        var customs = await db.CustomsDeclarations.AsNoTracking()
             .Where(d => d.CoCertificateId == co.Id || (d.CoNumber != null && d.CoNumber == co.CoNumber))
             .ToListAsync();
 
@@ -391,7 +391,7 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
         if (co == null) return null;
         var org = await db.Orgs.FirstOrDefaultAsync(o => o.Id == tenant.OrgId);
         var bom = co.ProductId.HasValue
-            ? await db.BomItems.Where(b => b.ProductId == co.ProductId.Value).ToListAsync()
+            ? await db.BomItems.AsNoTracking().Where(b => b.ProductId == co.ProductId.Value).ToListAsync()
             : new List<ProductBomItem>();
 
         static string X(string? v) => WebUtility.HtmlEncode(v ?? "");
@@ -434,8 +434,8 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
 
     public async Task<byte[]> ExportOriginBiExcelAsync()
     {
-        var cos = await db.CoCertificates.OrderByDescending(c => c.Id).ToListAsync();
-        var lots = await db.Lots.Include(l => l.Events).ToListAsync();
+        var cos = await db.CoCertificates.AsNoTracking().OrderByDescending(c => c.Id).ToListAsync();
+        var lots = await db.Lots.AsNoTracking().Include(l => l.Events).ToListAsync();
         using var wb = new XLWorkbook();
 
         var ws1 = wb.Worksheets.Add("ThongKe_CO_RVC");
@@ -482,7 +482,7 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
 
     public async Task<byte[]> ExportCustomsExcelAsync()
     {
-        var decls = await db.CustomsDeclarations.OrderByDescending(d => d.RegisteredAt).ToListAsync();
+        var decls = await db.CustomsDeclarations.AsNoTracking().OrderByDescending(d => d.RegisteredAt).ToListAsync();
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("ThongQuan_HaiQuan");
         WriteHeader(ws, ["Số tờ khai", "Cảng / Cửa khẩu", "Luồng", "HS Code", "Số C/O", "FOB ($)", "Thuế MFN ($)", "Thuế FTA ($)", "Tiết kiệm ($)", "Tình trạng nợ C/O"],
@@ -510,9 +510,9 @@ public sealed class OriginExportService(AppDbContext db, ITenantContext tenant) 
     public async Task<byte[]> ExportOriginBiPdfAsync()
     {
         var orgName = await ResolveOrgNameAsync();
-        var cos = await db.CoCertificates.OrderByDescending(c => c.Id).ToListAsync();
+        var cos = await db.CoCertificates.AsNoTracking().OrderByDescending(c => c.Id).ToListAsync();
         var issued = cos.Where(c => c.Status == CoCertStatus.Issued).ToList();
-        var decls = await db.CustomsDeclarations.OrderByDescending(d => d.RegisteredAt).ToListAsync();
+        var decls = await db.CustomsDeclarations.AsNoTracking().OrderByDescending(d => d.RegisteredAt).ToListAsync();
         using var pdf = new LowMemPdfWriter(
             "MINIORIGIN BI · BÁO CÁO TUÂN THỦ XUẤT XỨ & TỐI ƯU THUẾ FTA",
             "BÁO CÁO QUẢN TRỊ C/O, ĐỘ NHẠY RVC & EPCIS COMPLIANCE",

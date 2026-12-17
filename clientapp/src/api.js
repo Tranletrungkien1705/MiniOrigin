@@ -118,6 +118,16 @@ export const api = {
   simulateCumulation: (b) => req('/origin/simulate-cumulation', { method: 'POST', body: b }),
   lookupHsTariff: (p) => req(`/hs-codes/lookup${qs(p)}`),
 
+  // Bộ tính RVC >= 40% & Hồ sơ e-C/O đa FTA (NĐ 31/2018/NĐ-CP)
+  coRvcSummary: () => req('/co-rvc/summary'),
+  coRvcDossiers: (p) => req(`/co-rvc/dossiers${qs(p)}`),
+  coRvcDossier: (id) => req(`/co-rvc/dossiers/${id}`),
+  coRvcCalculate: (b) => req('/co-rvc/calculate', { method: 'POST', body: b }),
+  createCoRvcDossier: (b) => req('/co-rvc/dossiers', { method: 'POST', body: b }),
+  verifyCoRvcCtc: (id, b) => req(`/co-rvc/dossiers/${id}/verify-ctc`, { method: 'POST', body: b }),
+  issueCoRvcEco: (id, b) => req(`/co-rvc/dossiers/${id}/issue-eco`, { method: 'POST', body: b || {} }),
+  batchIssueCoRvcEco: (b) => req('/co-rvc/dossiers/batch-issue', { method: 'POST', body: b }),
+
   // Customs Declarations (VNACCS)
   customs: (p) => req(`/customs${qs(p)}`),
   createCustoms: (b) => req('/customs', { method: 'POST', body: b }),

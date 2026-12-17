@@ -151,13 +151,13 @@ public class OriginService(AppDbContext db) : IOriginService
         };
     }
 
-    public Task<List<Cte>> CtesAsync() => db.Ctes.Include(c => c.Kdes).OrderBy(c => c.Ordinal).ThenBy(c => c.Id).ToListAsync();
+    public Task<List<Cte>> CtesAsync() => db.Ctes.AsNoTracking().Include(c => c.Kdes).OrderBy(c => c.Ordinal).ThenBy(c => c.Id).ToListAsync();
     public Task<Cte?> GetCteAsync(int id) => db.Ctes.Include(c => c.Kdes).FirstOrDefaultAsync(c => c.Id == id);
 
     public async Task<(bool ok, string msg, int id)> CreateCteAsync(Cte c)
     {
         if (string.IsNullOrWhiteSpace(c.Name)) return (false, "Cần tên sự kiện.", 0);
-        if (string.IsNullOrWhiteSpace(c.Code)) c.Code = "CTE" + (await db.Ctes.CountAsync() + 1).ToString("D2");
+        if (string.IsNullOrWhiteSpace(c.Code)) c.Code = "CTE" + (await db.Ctes.AsNoTracking().CountAsync() + 1).ToString("D2");
         c.Code = c.Code.Trim().ToUpperInvariant();
         if (await db.Ctes.AnyAsync(x => x.Code == c.Code)) return (false, "Mã CTE đã tồn tại.", 0);
         if (string.IsNullOrWhiteSpace(c.BizStepUri)) c.BizStepUri = $"urn:epcglobal:cbv:bizstep:{MapBizStep(c.Code, null).ToLowerInvariant()}";
@@ -225,13 +225,13 @@ public class OriginService(AppDbContext db) : IOriginService
         return (true, "Đã xóa trường KDE.");
     }
 
-    public Task<List<Gln>> GlnsAsync() => db.Glns.OrderBy(g => g.Name).ToListAsync();
+    public Task<List<Gln>> GlnsAsync() => db.Glns.AsNoTracking().OrderBy(g => g.Name).ToListAsync();
     public async Task<(bool ok, string msg)> CreateGlnAsync(Gln g)
     {
         if (string.IsNullOrWhiteSpace(g.Name)) return (false, "Cần tên địa điểm.");
         if (string.IsNullOrWhiteSpace(g.Code))
         {
-            var seq = await db.Glns.CountAsync() + 1;
+            var seq = await db.Glns.AsNoTracking().CountAsync() + 1;
             g.Code = ComputeGs1WithCheckDigit("893000" + seq.ToString("D6"));
         }
         g.Code = g.Code.Trim();
@@ -275,12 +275,12 @@ public class OriginService(AppDbContext db) : IOriginService
         return (true, "Đã xóa địa điểm GLN.");
     }
 
-    public Task<List<Product>> ProductsAsync() => db.Products.OrderBy(p => p.Name).ToListAsync();
+    public Task<List<Product>> ProductsAsync() => db.Products.AsNoTracking().OrderBy(p => p.Name).ToListAsync();
     public async Task<Product> EnsureProductAsync(string name, string? unit)
     {
         var p = await db.Products.FirstOrDefaultAsync(x => x.Name == name);
         if (p != null) return p;
-        p = new Product { Name = name, Unit = unit, Code = "SP" + (await db.Products.CountAsync() + 1).ToString("D4") };
+        p = new Product { Name = name, Unit = unit, Code = "SP" + (await db.Products.AsNoTracking().CountAsync() + 1).ToString("D4") };
         db.Products.Add(p); await db.SaveChangesAsync();
         return p;
     }
@@ -288,10 +288,10 @@ public class OriginService(AppDbContext db) : IOriginService
     public async Task<(bool ok, string msg, int id)> CreateProductAsync(Product p)
     {
         if (string.IsNullOrWhiteSpace(p.Name)) return (false, "Cần tên sản phẩm.", 0);
-        p.Code = string.IsNullOrWhiteSpace(p.Code) ? "SP" + (await db.Products.CountAsync() + 1).ToString("D4") : p.Code.Trim().ToUpperInvariant();
+        p.Code = string.IsNullOrWhiteSpace(p.Code) ? "SP" + (await db.Products.AsNoTracking().CountAsync() + 1).ToString("D4") : p.Code.Trim().ToUpperInvariant();
         if (await db.Products.AnyAsync(x => x.Code == p.Code)) return (false, "Mã sản phẩm đã tồn tại.", 0);
         if (string.IsNullOrWhiteSpace(p.Gtin14))
-            p.Gtin14 = "0" + ComputeGs1WithCheckDigit("893500" + (await db.Products.CountAsync() + 100).ToString("D6"));
+            p.Gtin14 = "0" + ComputeGs1WithCheckDigit("893500" + (await db.Products.AsNoTracking().CountAsync() + 100).ToString("D6"));
         p.UpdatedAt = DateTime.UtcNow;
         db.Products.Add(p); await db.SaveChangesAsync();
         return (true, "Đã tạo sản phẩm.", p.Id);
@@ -336,7 +336,7 @@ public class OriginService(AppDbContext db) : IOriginService
 
     public Task<List<Lot>> LotsAsync(string? q)
     {
-        var query = db.Lots.Include(l => l.OriginGln).Include(l => l.Events).AsQueryable();
+        var query = db.Lots.AsNoTracking().Include(l => l.OriginGln).Include(l => l.Events).AsQueryable();
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
@@ -492,8 +492,8 @@ public class OriginService(AppDbContext db) : IOriginService
 
     public async Task<List<Lot>> ParentLotsAsync(int childLotId)
     {
-        var pids = await db.LotLinks.Where(x => x.ChildLotId == childLotId).Select(x => x.ParentLotId).ToListAsync();
-        return await db.Lots.Where(l => pids.Contains(l.Id)).ToListAsync();
+        var pids = await db.LotLinks.AsNoTracking().Where(x => x.ChildLotId == childLotId).Select(x => x.ParentLotId).ToListAsync();
+        return await db.Lots.AsNoTracking().Where(l => pids.Contains(l.Id)).ToListAsync();
     }
 
     public Task<LotTrace?> TraceByCodeAsync(string code)
@@ -508,13 +508,13 @@ public class OriginService(AppDbContext db) : IOriginService
             .FirstOrDefaultAsync(l => l.Code == code);
         if (lot == null || !seen.Add(lot.Id) || depth > 5) return lot == null ? null : new LotTrace(lot!, new(), new(), depth);
 
-        var events = await db.Events.IgnoreQueryFilters().Where(e => e.LotId == lot.Id)
+        var events = await db.Events.AsNoTracking().IgnoreQueryFilters().Where(e => e.LotId == lot.Id)
             .OrderBy(e => e.Sequence).ThenBy(e => e.EventTime).ToListAsync();
-        var cteKdes = await db.Kdes.IgnoreQueryFilters().Where(k => k.OrgId == lot.OrgId).ToListAsync();
+        var cteKdes = await db.Kdes.AsNoTracking().IgnoreQueryFilters().Where(k => k.OrgId == lot.OrgId).ToListAsync();
         var evViews = events.Select(e => new EventView(e, ParseKde(e, cteKdes))).ToList();
 
-        var parentIds = await db.LotLinks.IgnoreQueryFilters().Where(x => x.ChildLotId == lot.Id).Select(x => x.ParentLotId).ToListAsync();
-        var parentCodes = await db.Lots.IgnoreQueryFilters().Where(l => parentIds.Contains(l.Id)).Select(l => l.Code).ToListAsync();
+        var parentIds = await db.LotLinks.AsNoTracking().IgnoreQueryFilters().Where(x => x.ChildLotId == lot.Id).Select(x => x.ParentLotId).ToListAsync();
+        var parentCodes = await db.Lots.AsNoTracking().IgnoreQueryFilters().Where(l => parentIds.Contains(l.Id)).Select(l => l.Code).ToListAsync();
         var parents = new List<LotTrace>();
         foreach (var pc in parentCodes)
         {
@@ -540,12 +540,12 @@ public class OriginService(AppDbContext db) : IOriginService
     }
 
     public async Task<OriginDash> DashboardAsync() => new(
-        await db.Lots.CountAsync(), await db.Events.CountAsync(), await db.Ctes.CountAsync(), await db.Glns.CountAsync(),
-        await db.Lots.Include(l => l.OriginGln).OrderByDescending(l => l.Id).Take(8).ToListAsync());
+        await db.Lots.AsNoTracking().CountAsync(), await db.Events.AsNoTracking().CountAsync(), await db.Ctes.AsNoTracking().CountAsync(), await db.Glns.AsNoTracking().CountAsync(),
+        await db.Lots.AsNoTracking().Include(l => l.OriginGln).OrderByDescending(l => l.Id).Take(8).ToListAsync());
 
     public async Task<List<TraceEvent>> EpcisTimelineAsync(int? lotId, string? bizStep, string? q)
     {
-        var query = db.Events.Include(e => e.Lot).AsQueryable();
+        var query = db.Events.AsNoTracking().Include(e => e.Lot).AsQueryable();
         if (lotId.HasValue) query = query.Where(e => e.LotId == lotId.Value);
         if (!string.IsNullOrWhiteSpace(bizStep)) query = query.Where(e => e.BizStep == bizStep);
         if (!string.IsNullOrWhiteSpace(q))
@@ -563,7 +563,7 @@ public class OriginService(AppDbContext db) : IOriginService
     }
 
     // ── FTA / HS / BOM ──────────────────────────────────────────────────────
-    public Task<List<FtaAgreement>> FtasAsync() => db.FtaAgreements.OrderBy(f => f.Code).ToListAsync();
+    public Task<List<FtaAgreement>> FtasAsync() => db.FtaAgreements.AsNoTracking().OrderBy(f => f.Code).ToListAsync();
 
     public async Task<(bool ok, string msg, int id)> UpsertFtaAsync(int? id, FtaAgreement f)
     {
@@ -598,7 +598,7 @@ public class OriginService(AppDbContext db) : IOriginService
 
     public async Task<List<HsCodeMaster>> HsCodesAsync(string? q)
     {
-        var list = await db.HsCodes.OrderBy(h => h.HsCode).ToListAsync();
+        var list = await db.HsCodes.AsNoTracking().OrderBy(h => h.HsCode).ToListAsync();
         if (string.IsNullOrWhiteSpace(q)) return list;
         var k = q.Trim();
         return list.Where(h => h.HsCode.Contains(k, StringComparison.OrdinalIgnoreCase) || h.DescriptionVi.Contains(k, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -642,7 +642,7 @@ public class OriginService(AppDbContext db) : IOriginService
     }
 
     public Task<List<ProductBomItem>> BomItemsAsync(int productId) =>
-        db.BomItems.Where(b => b.ProductId == productId).OrderBy(b => b.Id).ToListAsync();
+        db.BomItems.AsNoTracking().Where(b => b.ProductId == productId).OrderBy(b => b.Id).ToListAsync();
 
     public async Task<(bool ok, string msg, int id)> AddBomItemAsync(ProductBomItem item)
     {
@@ -665,7 +665,7 @@ public class OriginService(AppDbContext db) : IOriginService
     // ── C/O Certificate Workflow: Draft -> HsCodeVerified -> RvcCalculated >=40% -> Approved -> Issued ──
     public async Task<List<CoCertificate>> CoCertificatesAsync(CoCertStatus? status, string? formType, string? q)
     {
-        var query = db.CoCertificates.Include(c => c.Lot).AsQueryable();
+        var query = db.CoCertificates.AsNoTracking().Include(c => c.Lot).AsQueryable();
         if (status.HasValue) query = query.Where(c => c.Status == status.Value);
         if (!string.IsNullOrWhiteSpace(formType)) query = query.Where(c => c.FormType == formType);
         var list = await query.OrderByDescending(c => c.Id).ToListAsync();
@@ -906,7 +906,7 @@ public class OriginService(AppDbContext db) : IOriginService
     }
 
     // ── Orgs ────────────────────────────────────────────────────────────────
-    public Task<List<Org>> OrgsAsync() => db.Orgs.OrderBy(o => o.CreatedAt).ToListAsync();
+    public Task<List<Org>> OrgsAsync() => db.Orgs.AsNoTracking().OrderBy(o => o.CreatedAt).ToListAsync();
 
     public async Task<(bool ok, string msg, Org? org)> CreateOrgAsync(Org o)
     {
@@ -971,10 +971,10 @@ public class OriginService(AppDbContext db) : IOriginService
     // ── Origin Compliance BI Report ─────────────────────────────────────────
     public async Task<object> OriginComplianceBiAsync()
     {
-        var lots = await db.Lots.Include(l => l.Events).ToListAsync();
-        var cos = await db.CoCertificates.ToListAsync();
-        var events = await db.Events.ToListAsync();
-        var ftas = await db.FtaAgreements.ToListAsync();
+        var lots = await db.Lots.AsNoTracking().Include(l => l.Events).ToListAsync();
+        var cos = await db.CoCertificates.AsNoTracking().ToListAsync();
+        var events = await db.Events.AsNoTracking().ToListAsync();
+        var ftas = await db.FtaAgreements.AsNoTracking().ToListAsync();
 
         var totalFob = cos.Sum(c => c.FobTotalValue);
         var issuedCos = cos.Where(c => c.Status == CoCertStatus.Issued).ToList();
@@ -1025,7 +1025,7 @@ public class OriginService(AppDbContext db) : IOriginService
         var traceableLots = lots.Count(l => l.Events.Count >= 2);
         var e2eCompletenessPct = lots.Count > 0 ? Math.Round(traceableLots * 100.0 / lots.Count, 1) : 0;
 
-        var decls = await db.CustomsDeclarations.OrderByDescending(d => d.RegisteredAt).ToListAsync();
+        var decls = await db.CustomsDeclarations.AsNoTracking().OrderByDescending(d => d.RegisteredAt).ToListAsync();
         var dutySavingsByFta = cos
             .GroupBy(c => string.IsNullOrWhiteSpace(c.FtaCode) ? c.FormType : c.FtaCode)
             .Select(g => new
@@ -1105,7 +1105,7 @@ public class OriginService(AppDbContext db) : IOriginService
 
         var hsCode = !string.IsNullOrWhiteSpace(req.HsCode) ? req.HsCode.Trim() : (lot?.HsCode ?? prod?.HsCode ?? "9405.21.90");
         var hsMaster = await ResolveHsMasterAsync(hsCode);
-        var bomItems = prod != null ? await db.BomItems.Where(b => b.ProductId == prod.Id).ToListAsync() : new List<ProductBomItem>();
+        var bomItems = prod != null ? await db.BomItems.AsNoTracking().Where(b => b.ProductId == prod.Id).ToListAsync() : new List<ProductBomItem>();
 
         var fob = req.FobTotal > 0 ? req.FobTotal : (lot != null && lot.Quantity > 0 && lot.FobUnitValue > 0 ? lot.Quantity * lot.FobUnitValue : (prod?.FobUnitPrice > 0 ? prod.FobUnitPrice : 100m));
         var scale = (prod != null && prod.FobUnitPrice > 0 && fob > 0 && req.LotId.HasValue == false && req.FobTotal > 0)
@@ -1113,7 +1113,7 @@ public class OriginService(AppDbContext db) : IOriginService
             : (lot != null && lot.Quantity > 0 ? lot.Quantity : 1m);
 
         var shockFactor = 1m + (req.ImportCostShockPct / 100m);
-        var ftas = await db.FtaAgreements.Where(f => f.IsActive).OrderBy(f => f.Code).ToListAsync();
+        var ftas = await db.FtaAgreements.AsNoTracking().Where(f => f.IsActive).OrderBy(f => f.Code).ToListAsync();
         var priorityOrder = new[] { "ATIGA", "ACFTA", "AKFTA", "EVFTA", "RCEP", "VKFTA" };
         ftas = ftas.OrderBy(f => { var i = Array.IndexOf(priorityOrder, f.Code); return i < 0 ? 99 : i; }).ToList();
 
@@ -1224,7 +1224,7 @@ public class OriginService(AppDbContext db) : IOriginService
     {
         var prod = await db.Products.FirstOrDefaultAsync(p => p.Id == req.ProductId);
         if (prod == null) return new { error = "Không tìm thấy sản phẩm." };
-        var bom = await db.BomItems.Where(b => b.ProductId == req.ProductId).ToListAsync();
+        var bom = await db.BomItems.AsNoTracking().Where(b => b.ProductId == req.ProductId).ToListAsync();
         var fta = await db.FtaAgreements.FirstOrDefaultAsync(f => f.Code == req.FtaCode)
             ?? await db.FtaAgreements.FirstOrDefaultAsync();
         var members = ParseMembers(fta?.MemberCountries ?? "VN");
@@ -1334,7 +1334,7 @@ public class OriginService(AppDbContext db) : IOriginService
     // ── Customs Declarations (VNACCS) & 30-Day C/O Debt Tracking ────────────────
     public async Task<List<CustomsDeclaration>> CustomsDeclarationsAsync(string? channel, string? debtStatus, string? q)
     {
-        var query = db.CustomsDeclarations.Include(d => d.CoCertificate).AsQueryable();
+        var query = db.CustomsDeclarations.AsNoTracking().Include(d => d.CoCertificate).AsQueryable();
         if (!string.IsNullOrWhiteSpace(channel)) query = query.Where(d => d.ChannelColor == channel.Trim());
         if (!string.IsNullOrWhiteSpace(debtStatus)) query = query.Where(d => d.CoDebtStatus == debtStatus.Trim());
         var list = await query.OrderByDescending(d => d.RegisteredAt).ThenByDescending(d => d.Id).ToListAsync();
