@@ -629,6 +629,10 @@ public class OriginService(AppDbContext db) : IOriginService
         ex.HsCode = clean; ex.DescriptionVi = h.DescriptionVi.Trim();
         ex.Chapter2 = h.Chapter2; ex.Heading4 = h.Heading4;
         ex.MfnTaxRatePct = h.MfnTaxRatePct; ex.FtaTaxRatePct = h.FtaTaxRatePct;
+        ex.AtigaTaxPct = h.AtigaTaxPct; ex.AcftaTaxPct = h.AcftaTaxPct;
+        ex.AkftaTaxPct = h.AkftaTaxPct; ex.EvftaTaxPct = h.EvftaTaxPct;
+        ex.HasTariffQuota = h.HasTariffQuota; ex.QuotaVolumeTon = h.QuotaVolumeTon;
+        ex.QuotaUsedTon = h.QuotaUsedTon; ex.ImportControlNote = h.ImportControlNote;
         ex.PsrRule = h.PsrRule; ex.RvcMinPct = h.RvcMinPct > 0 ? h.RvcMinPct : 40m; ex.IsActive = h.IsActive;
         await db.SaveChangesAsync();
         return (true, "Đã cập nhật HS Code.", ex.Id);

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { api, fmtDateTime, fmtUsd } from '../api'
+import { api, fmtDate, fmtDateTime, fmtUsd } from '../api'
 import { Badge, Field, Flash, Icon } from '../components/Ui'
 import { useVinaPageExport } from '../vinacore-ui/index.js'
 
@@ -88,8 +88,8 @@ export default function CoDetailPage() {
 
       const allCus = Array.isArray(cusRes.data) ? cusRes.data : (cusRes.data?.items || [])
       setCustomsRows(allCus.filter(x =>
-        (d.coNumber && String(x.coNumber || '').toLowerCase() === String(d.coNumber).toLowerCase()) ||
-        (d.lotCode && String(x.lotCode || '').toLowerCase() === String(d.lotCode).toLowerCase())
+        (d.id && x.coCertificateId === d.id) ||
+        (d.coNumber && String(x.coNumber || '').toLowerCase() === String(d.coNumber).toLowerCase())
       ))
 
       const allProds = Array.isArray(prodRes.data) ? prodRes.data : (prodRes.data?.items || [])
@@ -456,11 +456,11 @@ export default function CoDetailPage() {
                     <tbody>
                       {bomItems.map((b, i) => (
                         <tr key={b.id || i}>
-                          <td><b>{b.materialName || b.name}</b></td>
-                          <td className="mono">{b.hsCode || '—'}</td>
-                          <td><span className="pill">{b.originCountry || 'VN'}</span></td>
+                          <td><b>{b.componentName || '—'}</b></td>
+                          <td className="mono">{b.componentHsCode || '—'}</td>
+                          <td><span className="pill">{b.originCountryCode || 'VN'}</span></td>
                           <td><Badge text={b.isOriginating ? 'VOM (Có xuất xứ)' : 'VNM (Không xuất xứ)'} css={b.isOriginating ? 'success' : 'warning'} /></td>
-                          <td className="right tnum">{fmtUsd(b.unitCostUsd ?? b.valueUsd ?? 0)}</td>
+                          <td className="right tnum">{fmtUsd(b.unitCost ?? 0)}</td>
                         </tr>
                       ))}
                       {bomItems.length === 0 && (
@@ -514,16 +514,16 @@ export default function CoDetailPage() {
                 </div>
                 <div className="table-wrap">
                   <table>
-                    <thead><tr><th>Số tờ khai VNACCS</th><th>Loại hình</th><th>Luồng</th><th>Mã lô</th><th>Hạn nộp C/O</th><th>Trạng thái nợ C/O</th></tr></thead>
+                    <thead><tr><th>Số tờ khai VNACCS</th><th>Cửa khẩu / Cảng</th><th>Luồng</th><th>Số C/O</th><th>Hạn nộp C/O</th><th>Trạng thái nợ C/O</th></tr></thead>
                     <tbody>
                       {customsRows.map(x => (
                         <tr key={x.id}>
-                          <td className="mono"><b>{x.declarationNo}</b></td>
-                          <td>{x.direction || x.declarationType || 'Xuất khẩu'}</td>
-                          <td><Badge text={x.channel || 'Xanh'} css={x.channel === 'Red' || x.channel === 'Đỏ' ? 'danger' : x.channel === 'Yellow' || x.channel === 'Vàng' ? 'warning' : 'success'} /></td>
-                          <td className="mono">{x.lotCode || '—'}</td>
-                          <td>{x.coDebtDeadline || '—'}</td>
-                          <td><Badge text={x.coDebtStatus || 'Cleared'} css={x.coDebtStatus === 'Overdue' ? 'danger' : x.coDebtStatus === 'Pending' ? 'warning' : 'success'} /></td>
+                          <td className="mono"><b>{x.declNo || '—'}</b></td>
+                          <td>{x.portName || '—'}</td>
+                          <td><Badge text={x.channelColor === 'Red' ? 'Đỏ' : x.channelColor === 'Yellow' ? 'Vàng' : x.channelColor === 'Green' ? 'Xanh' : (x.channelColor || 'Xanh')} css={x.channelColor === 'Red' || x.channelColor === 'Đỏ' ? 'danger' : x.channelColor === 'Yellow' || x.channelColor === 'Vàng' ? 'warning' : 'success'} /></td>
+                          <td className="mono">{x.coNumber || '—'}</td>
+                          <td>{fmtDate(x.coDueDate)}</td>
+                          <td><Badge text={x.coDebtStatus || 'Cleared'} css={x.coDebtStatus === 'Overdue' ? 'danger' : x.coDebtStatus === 'PendingCO' ? 'warning' : 'success'} /></td>
                         </tr>
                       ))}
                       {customsRows.length === 0 && (
