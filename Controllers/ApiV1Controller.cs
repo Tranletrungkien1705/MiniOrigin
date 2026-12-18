@@ -635,6 +635,7 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
     [HttpGet("reports/origin-bi")]
     public async Task<IActionResult> OriginBi() => Ok(await svc.OriginComplianceBiAsync());
 
+    [AllowAnonymous]
     [HttpGet("public/qr.svg")]
     [Produces("image/svg+xml")]
     public IActionResult QrSvg([FromQuery] string text)
@@ -645,6 +646,7 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
         return Content(svg, "image/svg+xml; charset=utf-8");
     }
 
+    [AllowAnonymous]
     [HttpGet("trace/{code}")]
     public async Task<IActionResult> Trace(string code)
     {

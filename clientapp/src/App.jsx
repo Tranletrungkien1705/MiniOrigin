@@ -164,7 +164,7 @@ function Layout({ orgState, reloadOrgs }) {
     }
   }, [])
 
-  const isPublicRoute = /^\/(verify|public)/i.test(loc.pathname)
+  const isPublicRoute = /^\/(trace|verify|public)/i.test(loc.pathname)
 
   const ssoRetrying = Boolean(
     ssoError &&

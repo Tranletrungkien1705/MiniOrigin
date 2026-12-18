@@ -54,7 +54,10 @@ static bool IsPublicPath(PathString p) =>
     p.StartsWithSegments("/api/v1/consent") ||
     p.StartsWithSegments("/api/v1/copilot") ||
     p.StartsWithSegments("/api/verify") ||
-    p.StartsWithSegments("/api/public");
+    p.StartsWithSegments("/api/public") ||
+    p.StartsWithSegments("/api/trace") ||
+    p.StartsWithSegments("/api/v1/public") ||
+    p.StartsWithSegments("/api/v1/trace");
 
 static bool IsPublicRoute(PathString p) =>
     IsPublicPath(p) || p.StartsWithSegments("/health") || p.StartsWithSegments("/healthz");
@@ -234,7 +237,7 @@ app.MapGet("/api/trace/{code}", async (string code, IOriginService svc) =>
         parents = x.Parents.Select(Map)
     };
     return Results.Ok(Map(t));
-});
+}).AllowAnonymous();
 
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
