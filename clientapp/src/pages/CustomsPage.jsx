@@ -205,13 +205,15 @@ export function CustomsPage() {
               <button type="button" className="btn gray sm" onClick={() => setEditing(null)}>Hủy</button>
               <button type="button" className="btn sm" onClick={async () => {
                 try {
+                  const mfnDutyUsd = Number(editing.mfnDutyUsd || 0)
+                  const ftaDutyUsd = Number(editing.ftaDutyUsd || 0)
                   const payload = {
                     ...editing,
                     coCertificateId: editing.coCertificateId ? Number(editing.coCertificateId) : null,
                     fobValueUsd: Number(editing.fobValueUsd || 0),
-                    mfnDutyUsd: Number(editing.mfnDutyUsd || 0),
-                    ftaDutyUsd: Number(editing.ftaDutyUsd || 0),
-                    dutySavedUsd: Number(editing.dutySavedUsd || 0)
+                    mfnDutyUsd,
+                    ftaDutyUsd,
+                    dutySavedUsd: Math.max(0, Number((mfnDutyUsd - ftaDutyUsd).toFixed(2)))
                   }
                   const r = editing.id ? await api.updateCustoms(editing.id, payload) : await api.createCustoms(payload)
                   setEditing(null); setMsg({ ok: true, text: r.data.msg }); load()

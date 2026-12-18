@@ -1363,8 +1363,10 @@ public class OriginService(AppDbContext db) : IOriginService
         d.DeclNo = d.DeclNo.Trim();
         d.ChannelColor = d.ChannelColor is "Green" or "Yellow" or "Red" ? d.ChannelColor : "Green";
         d.CoDebtStatus = d.CoDebtStatus is "Cleared" or "PendingCO" or "Overdue" ? d.CoDebtStatus : "Cleared";
-        if (d.DutySavedUsd <= 0 && d.MfnDutyUsd >= d.FtaDutyUsd)
-            d.DutySavedUsd = Math.Round(d.MfnDutyUsd - d.FtaDutyUsd, 2);
+        if (d.MfnDutyUsd > 0 || d.FtaDutyUsd > 0)
+            d.DutySavedUsd = Math.Max(0m, Math.Round(d.MfnDutyUsd - d.FtaDutyUsd, 2));
+        else if (d.DutySavedUsd < 0)
+            d.DutySavedUsd = 0m;
 
         if (id == null)
         {

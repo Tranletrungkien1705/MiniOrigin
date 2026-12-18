@@ -256,7 +256,7 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
             l.Id, l.Code, l.BatchNumber, l.ProductId, l.ProductName, l.HsCode,
             origin = l.OriginGln?.Name, l.OriginGlnId, l.Quantity, l.Unit, l.FobUnitValue, l.Currency,
             status = (int)l.Status, statusText = Ui.Lot(l.Status).text, statusCss = Ui.Lot(l.Status).css,
-            l.ParentRecallFlag, l.RecallReason,
+            l.ParentRecallFlag, l.RecallReason, l.CreatedAt,
             events = l.Events.OrderBy(e => e.Sequence).ThenBy(e => e.EventTime).Select(e => new
             {
                 e.Id, e.CteName, e.CteIcon, e.BizStep, e.Disposition, gln = e.GlnName,

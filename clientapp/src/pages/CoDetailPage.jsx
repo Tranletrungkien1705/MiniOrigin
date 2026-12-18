@@ -213,6 +213,12 @@ export default function CoDetailPage() {
       const r = await fn()
       setMsg({ ok: true, text: r.data.msg })
       setXmlContent('')
+      const nextCoNumber = r.data?.cert?.coNumber
+      const isNumericParam = /^\d+$/.test(String(coNumber || ''))
+      if (nextCoNumber && !isNumericParam && decodeURIComponent(String(coNumber || '')) !== nextCoNumber) {
+        navigate(`/co/${encodeURIComponent(nextCoNumber)}`, { replace: true })
+        return
+      }
       await loadExisting()
     } catch (e) {
       setMsg({ ok: false, text: e.message })
