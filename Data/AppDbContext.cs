@@ -118,13 +118,23 @@ public class AppDbContext : DbContext
             e.HasOne(x => x.CoCertificate).WithMany().HasForeignKey(x => x.CoCertificateId);
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
+
+        // Hai người cùng duyệt hay ghi sổ một chứng từ thì chỉ một lượt thắng: UPDATE kèm giá trị cũ, lệch thì DbUpdateConcurrencyException (API trả 409).
+        foreach (var p in b.Model.GetEntityTypes().SelectMany(e => e.GetProperties()).Where(p => !p.IsPrimaryKey() && (p.Name.EndsWith("Status"))))
+            p.IsConcurrencyToken = true;
     }
 
     public override int SaveChanges() { StampOrg(); return base.SaveChanges(); }
     public override Task<int> SaveChangesAsync(CancellationToken ct = default) { StampOrg(); return base.SaveChangesAsync(ct); }
+    /// <summary>Tổ chức luôn lấy từ phiên: không nhận mã tổ chức trong thân yêu cầu khi thêm, không cho đổi tổ chức khi sửa.</summary>
     private void StampOrg()
     {
         foreach (var e in ChangeTracker.Entries<IOrgOwned>())
-            if (e.State == EntityState.Added && e.Entity.OrgId == Guid.Empty) e.Entity.OrgId = _orgId;
+            if (e.State == EntityState.Added) e.Entity.OrgId = _orgId;
+            else if (e.State == EntityState.Modified && e.Property(x => x.OrgId) is { IsModified: true } org)
+            {
+                org.CurrentValue = org.OriginalValue;
+                org.IsModified = false;
+            }
     }
 }

@@ -40,8 +40,8 @@ var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY")?.Trim().T
 if (string.IsNullOrWhiteSpace(ssoAuthority))
 {
     if (builder.Environment.IsProduction())
-        throw new InvalidOperationException("SSO_AUTHORITY chÆ°a Ä‘Æ°á»£c cáº¥u hĂ¬nh (báº¯t buá»™c á»Ÿ mĂ´i trÆ°á»ng Production).");
-    ssoAuthority = "https://minisso-pw2f.onrender.com"; // chá»‰ dĂ¹ng cho Development
+        throw new InvalidOperationException("SSO_AUTHORITY chưa được cấu hình (bắt buộc ở môi trường Production).");
+    ssoAuthority = "https://minisso-pw2f.onrender.com"; // chỉ dùng cho Development
 }
 var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? string.Empty;
 if (string.IsNullOrEmpty(ssoClientSecret))
@@ -80,7 +80,7 @@ builder.Services.AddCors(o => o.AddPolicy("MiniOriginCors", p => p
     .SetIsOriginAllowed(origin =>
     {
         if (!Uri.TryCreate(origin, UriKind.Absolute, out var u)) return false;
-        if (u.Host == "localhost" || u.Host == "127.0.0.1") return true;
+        if (u.Host is "localhost" or "127.0.0.1") return !builder.Environment.IsProduction();
         var allowed = (Environment.GetEnvironmentVariable("CORS_ALLOWED_HOSTS") ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return u.Scheme == "https" && allowed.Contains(u.Host, StringComparer.OrdinalIgnoreCase);
@@ -138,6 +138,7 @@ if (usePostgres && !app.Environment.IsEnvironment("Testing"))
             {
                 try
                 {
+                    await using var startupLock = await VinaCore.Core.Data.VinaSafeMigrator.LockStartupAsync(conn, "miniorigin");
                     using var scope = app.Services.CreateScope();
                     await Seeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
                     seedState.MarkReady();
@@ -156,6 +157,7 @@ if (usePostgres && !app.Environment.IsEnvironment("Testing"))
 }
 else
 {
+    await using var startupLock = await VinaCore.Core.Data.VinaSafeMigrator.LockStartupAsync(conn, "miniorigin");
     using var scope = app.Services.CreateScope();
     await Seeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
     seedState.MarkReady();
@@ -180,6 +182,7 @@ app.Use(async (ctx, next) =>
     var headerKey = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
     var key = headerKey;
     if (string.IsNullOrWhiteSpace(key)) ctx.Request.Cookies.TryGetValue(TenantContext.CookieName, out key);
+    if (TenantContext.IsBlockedSampleKey(key, app.Environment.EnvironmentName)) key = null;
     if (!string.IsNullOrWhiteSpace(key))
     {
         using var lookup = app.Services.CreateScope();
@@ -200,6 +203,21 @@ app.Use(async (ctx, next) =>
 });
 
 app.UseAuthorization();
+app.Use(MiniOrigin.Services.AccessRules.Run);
+
+// Lưu đụng nhau hoặc vướng khóa trong cơ sở dữ liệu: báo 409 dễ hiểu thay cho lỗi 500.
+app.Use(async (ctx, next) =>
+{
+    try { await next(); }
+    catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (!ctx.Response.HasStarted)
+    {
+        app.Logger.LogWarning(ex, "Không lưu được dữ liệu: {Path}", ctx.Request.Path);
+        ctx.Response.StatusCode = StatusCodes.Status409Conflict;
+        await ctx.Response.WriteAsJsonAsync(new { error = ex is Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException
+            ? "Dữ liệu vừa được người khác thay đổi. Hãy tải lại rồi thử lại."
+            : "Không lưu được: dữ liệu bị trùng mã, thiếu bản ghi liên quan hoặc đang được chứng từ khác sử dụng." });
+    }
+});
 
 // Tạo, sửa, xóa, chuyển tổ chức và đổi khóa API chỉ dành cho quản trị viên.
 app.Use(async (ctx, next) =>
@@ -243,7 +261,7 @@ app.MapGet("/api/summary", async (IOriginService svc) =>
 app.MapGet("/api/trace/{code}", async (string code, IOriginService svc) =>
 {
     var t = await svc.TraceByCodeAsync(code);
-    if (t == null) return Results.NotFound(new { error = "KhĂ´ng tĂ¬m tháº¥y mĂ£ lĂ´." });
+    if (t == null) return Results.NotFound(new { error = "Không tìm thấy mã lô." });
     object Map(LotTrace x) => new
     {
         code = x.Lot.Code, product = x.Lot.ProductName, origin = x.Lot.OriginGln?.Name,
@@ -255,15 +273,15 @@ app.MapGet("/api/trace/{code}", async (string code, IOriginService svc) =>
 
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
-    if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cáº§n Name." });
+    if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
     var org = new Org { Code = "ORG-" + Guid.NewGuid().ToString("N")[..4].ToUpperInvariant(), Name = dto.Name.Trim(), ApiKey = "origin_" + Guid.NewGuid().ToString("N") };
     db.Orgs.Add(org); await db.SaveChangesAsync();
     return Results.Ok(new { orgId = org.Id, apiKey = org.ApiKey });
-}).RequireAuthorization();
+}).RequireAuthorization(p => p.RequireRole("Admin", "SuperAdmin"));
 
 app.MapPost("/api/import/glns", async (List<ImportGlnDto> rows, AppDbContext db, ITenantContext tc) =>
 {
-    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "KhĂ´ng cĂ³ dá»¯ liá»‡u." });
+    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
     int added = 0, skipped = 0;
     var orgId = tc.OrgId;
     var existCodes = db.Glns.Where(g => g.OrgId == orgId).Select(g => g.Code).ToHashSet();
@@ -280,7 +298,7 @@ app.MapPost("/api/import/glns", async (List<ImportGlnDto> rows, AppDbContext db,
 
 app.MapPost("/api/import/products", async (List<ImportOriginProdDto> rows, AppDbContext db, ITenantContext tc) =>
 {
-    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "KhĂ´ng cĂ³ dá»¯ liá»‡u." });
+    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
     int added = 0, skipped = 0;
     var orgId = tc.OrgId;
     var existCodes = db.Products.Where(p => p.OrgId == orgId).Select(p => p.Code).ToHashSet();
@@ -297,7 +315,7 @@ app.MapPost("/api/import/products", async (List<ImportOriginProdDto> rows, AppDb
 
 app.MapPost("/api/import/lots", async (List<ImportLotDto> rows, AppDbContext db, ITenantContext tc) =>
 {
-    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "KhĂ´ng cĂ³ dá»¯ liá»‡u." });
+    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
     int added = 0, skipped = 0;
     var orgId = tc.OrgId;
     var existCodes = db.Lots.Where(l => l.OrgId == orgId).Select(l => l.Code).ToHashSet();
@@ -318,7 +336,7 @@ app.MapPost("/api/import/lots", async (List<ImportLotDto> rows, AppDbContext db,
             var gln = db.Glns.FirstOrDefault(g => g.OrgId == orgId && g.Code == row.GlnCode.Trim());
             glnId = gln?.Id;
         }
-        db.Lots.Add(new Lot { OrgId = orgId, Code = code, ProductId = prodId, ProductName = prodName, OriginGlnId = glnId, Quantity = 1, Unit = "chiáº¿c", Status = LotStatus.Shipped });
+        db.Lots.Add(new Lot { OrgId = orgId, Code = code, ProductId = prodId, ProductName = prodName, OriginGlnId = glnId, Quantity = 1, Unit = "chiếc", Status = LotStatus.Shipped });
         existCodes.Add(code); added++;
     }
     await db.SaveChangesAsync();
@@ -336,9 +354,9 @@ app.MapPost("/api/v1/auth/workspace-session", (
         var actor = OriginActorAuth.ResolveActor(http);
         return Results.Ok(new { ok = true, userId = actor.UserId, fullName = actor.FullName, roles = actor.Roles });
     }
-    var role = string.IsNullOrWhiteSpace(req.Role) ? "Xuáº¥t nháº­p kháº©u" : req.Role.Trim();
+    var role = string.IsNullOrWhiteSpace(req.Role) ? "Xuất nhập khẩu" : req.Role.Trim();
     var userId = string.IsNullOrWhiteSpace(req.UserId) ? $"origin-{role.ToLowerInvariant().Replace(" ", "-")}" : req.UserId.Trim();
-    var fullName = string.IsNullOrWhiteSpace(req.FullName) ? $"ChuyĂªn viĂªn {role}" : req.FullName.Trim();
+    var fullName = string.IsNullOrWhiteSpace(req.FullName) ? $"Chuyên viên {role}" : req.FullName.Trim();
     var token = OriginActorAuth.ProtectSessionCookie(dp, userId, req.Email, fullName, role);
     http.Response.Cookies.Append(OriginActorAuth.SessionCookieName, token, new CookieOptions
     {

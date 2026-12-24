@@ -325,7 +325,7 @@ export function CoRvcDossierPage() {
       method: calcInput.method,
       ctcRule: calcInput.ctcRule,
       ctcVerified: Boolean(calcResult?.ctcCheck?.passed),
-      mfnRatePct: Number(calcInput.mfnRatePct) || 12,
+      mfnRatePct: calcInput.mfnRatePct,
       ftaRatePct: Number(calcInput.ftaRatePct) || 0
     })
     setCreateOpen(true)

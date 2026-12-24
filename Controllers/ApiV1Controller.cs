@@ -571,7 +571,10 @@ public class ApiV1Controller(IOriginService svc, ICache cache, ITenantContext te
     [HttpGet("orgs")]
     public async Task<IActionResult> Orgs([FromQuery] string? q = null, [FromQuery] int? page = null, [FromQuery] int? pageSize = null)
     {
+        // Người không phải quản trị viên chỉ thấy tổ chức của mình (chuyển tổ chức vốn chỉ dành cho quản trị viên).
+        var admin = User.Claims.Any(c => (c.Type is "role" or System.Security.Claims.ClaimTypes.Role) && c.Value.ToUpperInvariant() is "ADMIN" or "SUPERADMIN" or "SYSTEMTENANTADMIN");
         var all = (await svc.OrgsAsync())
+            .Where(o => admin || o.Id == tenant.OrgId)
             .Where(o => string.IsNullOrWhiteSpace(q) || o.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || o.Code.Contains(q, StringComparison.OrdinalIgnoreCase))
             .Select(o => new
             {

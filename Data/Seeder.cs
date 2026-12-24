@@ -25,7 +25,7 @@ public static class Seeder
                 TaxCode = "0108998877",
                 ExporterRegNo = "VN-ECOSYS-010899",
                 DefaultCurrency = "USD",
-                ApiKey = TenantContext.DefaultApiKey,
+                ApiKey = TenantContext.SeedKey(TenantContext.DefaultApiKey),
                 IsActive = true
             });
             await db.SaveChangesAsync();

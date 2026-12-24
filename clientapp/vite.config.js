@@ -9,7 +9,8 @@ export default defineConfig({
     sourcemap: false,
     outDir: '../wwwroot',
     emptyOutDir: false,
-    assetsDir: 'assets'
+    assetsDir: 'assets',
+    rollupOptions: { output: { manualChunks: (id) => (id.replaceAll('\\\\', '/').includes('/node_modules/three/') ? 'vendor-three' : undefined) } }
   },
   server: {
     proxy: { '/api': 'http://localhost:5080' }

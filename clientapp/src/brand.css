@@ -1,0 +1,25 @@
+/* Màu riêng của MiniOrigin: xanh lúa non. */
+html:root:root {
+  --vc-brand: #2a6c02;
+  --vc-brand-dk: #205202;
+  --vc-brand-soft: #f6fbf3;
+  --vc-tint: #f6fbf3;
+  --vc-canvas: #fafbf9;
+  --vc-line: #e6ece2;
+  --vc-line-strong: #d2dccb;
+  --brand: #2a6c02;
+  --brand-hover: #205202;
+  --brand-soft: #f6fbf3;
+  --brand-border: #cde3bf;
+  --vsky-brand: #2a6c02;
+  --vsky-brand-hover: #205202;
+  --vefx-brand: #2a6c02;
+}
+html body .vsky-topbar, html body .vsky-shell { --vsky-brand: #2a6c02; --vsky-brand-hover: #205202; }
+html body .vc-copilot-fab { background: #2a6c02 !important; }
+/* Điện thoại: nhường chỗ cho nút mở menu, nếu không thanh trên đẩy nó ra khỏi màn hình */
+@media (max-width: 560px) {
+  html body .vsky-topbar-left { flex: 0 0 auto; overflow: visible; }
+  html body .vsky-topbar :is(.vefx-trigger-btn, .vrbac-btn, .vsky-brand-name, .vsky-brand-sub) { display: none !important; }
+}
+html body .vc-wf-chain-node.done .vc-wf-chain-no { background: #ebf5e5; }
