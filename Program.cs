@@ -204,6 +204,7 @@ app.Use(async (ctx, next) =>
 
 app.UseAuthorization();
 app.Use(MiniOrigin.Services.AccessRules.Run);
+app.Use(MiniOrigin.Services.SessionTenant.InvokeAsync);
 
 // Lưu đụng nhau hoặc vướng khóa trong cơ sở dữ liệu: báo 409 dễ hiểu thay cho lỗi 500.
 app.Use(async (ctx, next) =>

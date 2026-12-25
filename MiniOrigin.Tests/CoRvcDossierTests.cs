@@ -33,6 +33,7 @@ public sealed class CoRvcDossierTests
             var connStr = $"Data Source={dbPath}";
 
             var builder = WebApplication.CreateBuilder();
+            builder.Services.AddScoped<MiniOrigin.Data.ITenantContext, MiniOrigin.Data.TenantContext>();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
 
             var app = builder.Build();

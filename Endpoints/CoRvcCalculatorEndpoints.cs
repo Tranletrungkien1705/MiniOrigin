@@ -38,7 +38,7 @@ public static class CoRvcCalculatorEndpoints
         if (!DbUtil.IsPostgres(connectionString))
             store.EnsureInitialized();
 
-        var group = app.MapGroup("/api/v1/co-rvc");
+        var group = app.MapGroup("/api/v1/co-rvc").AddEndpointFilter(MiniOrigin.Services.SessionTenant.HomeOnly);
         if (app.Services.GetService<Microsoft.AspNetCore.Authorization.IAuthorizationService>() != null)
             group.RequireAuthorization();
 
