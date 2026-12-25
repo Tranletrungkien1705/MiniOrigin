@@ -23,7 +23,8 @@ public static class AccessRules
     {
         var endpoint = ctx.GetEndpoint();
         var business = endpoint?.Metadata.GetMetadata<ControllerActionDescriptor>() != null
-            || ctx.Request.Path.StartsWithSegments("/api/import");
+            || ctx.Request.Path.StartsWithSegments("/api/import")
+            || endpoint != null && ctx.Request.Path.StartsWithSegments("/api/v1/copilot"); // trợ lý đọc và soạn dữ liệu theo vai nên cũng là nghiệp vụ
         if (business && endpoint!.Metadata.GetMetadata<IAllowAnonymous>() == null && ctx.User.Identity?.IsAuthenticated == true && ctx.User.FindFirst("auth_method")?.Value != "apikey" && IsExternal(ctx.User))
         {
             ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
