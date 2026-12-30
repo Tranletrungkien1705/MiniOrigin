@@ -6,6 +6,7 @@ namespace MiniOrigin.Data;
 public class AppDbContext : DbContext
 {
     private readonly Guid _orgId;
+    internal Guid CurrentOrgId => _orgId;
     public AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext tenant) : base(options) => _orgId = tenant.OrgId;
 
     public DbSet<Org> Orgs => Set<Org>();

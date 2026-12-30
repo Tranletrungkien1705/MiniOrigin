@@ -11,6 +11,7 @@ using MiniOrigin.Models;
 using MiniOrigin.Services;
 using Serilog;
 using VinaCore.Core.Auth;
+using VinaCore.Core.Security;
 using VinaCore.Core.Consent;
 using VinaCore.Core.Copilot;
 
@@ -126,6 +127,12 @@ builder.Services.AddControllers(o => o.Filters.Add(new Microsoft.AspNetCore.Mvc.
 
 var app = builder.Build();
 app.UseForwardedHeaders();
+// Dedicated existing Lot and CO list read routes; no old policy auto-init or API key fallback.
+foreach(var strictRoute in OriginStrictRecordWorkspace.Routes(ssoAuthority,conn,app.Configuration))
+    app.UseVinaStrictWorkspaceRead(strictRoute);
+foreach(var strictRoute in OriginStrictEpcisWorkspace.Routes(ssoAuthority,conn,app.Configuration))
+    app.UseVinaStrictWorkspaceRead(strictRoute);
+app.Use(OriginStrictRecordWorkspace.HoldUnknownAsync);
 
 var seedState = app.Services.GetRequiredService<StartupSeedState>();
 if (usePostgres && !app.Environment.IsEnvironment("Testing"))

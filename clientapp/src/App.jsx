@@ -1,3 +1,9 @@
+import {strictOriginRoute} from './pages/origin-strict-record-model.mjs'
+import {epcisFamilyHeld} from './pages/origin-strict-epcis-model.mjs'
+import OriginStrictEpcisScreen from './pages/OriginStrictEpcisScreen.jsx'
+import OriginStrictRecordScreen from './pages/OriginStrictRecordScreen.jsx'
+import {VinaI18nProvider} from './vinacore-ui/index.js'
+import { detailExportHeld } from './pages/origin-workspace-model.mjs'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Routes, Route, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
@@ -263,7 +269,7 @@ function Layout({ orgState, reloadOrgs }) {
   }, [cmdQ])
 
   const EXPORT_ROUTES = ['/co-rvc', '/lots', '/co-certificates', '/co', '/customs', '/epcis', '/reports', '/products', '/glns', '/ctes', '/masters/ftas', '/masters/products', '/masters/glns', '/masters/ctes']
-  const exportAllowed = EXPORT_ROUTES.some(r => loc.pathname === r || loc.pathname.startsWith(`${r}/`))
+  const exportAllowed = !detailExportHeld(loc.pathname) && EXPORT_ROUTES.some(r => loc.pathname === r || loc.pathname.startsWith(`${r}/`))
   const canExcel = exportAllowed && !!exportConfig?.onExportExcel
   const canPdf = exportAllowed && !!exportConfig?.onExportPdf
 
@@ -273,7 +279,7 @@ function Layout({ orgState, reloadOrgs }) {
   }
 
   const handleScreenExport = async (kind) => {
-    if (exportBusy) return
+    if (exportBusy || detailExportHeld(loc.pathname) || !exportAllowed) return
     const handler = kind === 'xlsx' ? exportConfig?.onExportExcel : exportConfig?.onExportPdf
     if (!handler) {
       flash(false, `Màn hình "${activeSub?.label || 'hiện tại'}" chưa sẵn sàng dữ liệu để xuất ${kind.toUpperCase()}.`)
@@ -510,7 +516,7 @@ function Layout({ orgState, reloadOrgs }) {
   )
 }
 
-export default function App() {
+function LegacyApp() {
   const [orgState, setOrgState] = useState({ currentOrgId: '', items: [] })
   const reloadOrgs = () => api.orgs().then(r => setOrgState(r.data)).catch(() => {})
 
@@ -546,4 +552,11 @@ export default function App() {
       </Routes>
     </VinaPageExportProvider>
   )
+}
+
+export default function App(){
+  const loc=useLocation(),route=strictOriginRoute(loc.pathname,window.location.pathname)
+  if(epcisFamilyHeld(loc.pathname,window.location.pathname))return <VinaPageExportProvider><OriginStrictEpcisScreen key={loc.key+loc.pathname+loc.search+loc.hash}/></VinaPageExportProvider>
+  if(route.mode!=='legacy')return <VinaPageExportProvider><OriginStrictRecordScreen key={loc.key+loc.pathname+loc.search+loc.hash+route.mode} route={route}/></VinaPageExportProvider>
+  return <VinaI18nProvider><LegacyApp/></VinaI18nProvider>
 }

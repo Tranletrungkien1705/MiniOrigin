@@ -1,0 +1,5 @@
+.oep-steps{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--osr-surface);border-bottom:1px solid var(--osr-line)}
+.oep-steps button[aria-pressed=true]{background:var(--osr-accent);color:var(--osr-surface)}.oep-filter{grid-template-columns:minmax(0,1fr) auto}
+.oep-table td:first-child{border-left:3px solid var(--osr-line)}.oep-table tr.is-selected td:first-child{border-color:var(--osr-accent)}
+@media(max-width:620px){.oep-steps button{flex:1 1 42%}.oep-filter{grid-template-columns:minmax(0,1fr)}.oep-filter button{grid-column:1}.oep-table td:first-child{padding-left:8px}}
+

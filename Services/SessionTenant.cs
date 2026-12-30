@@ -45,6 +45,12 @@ public static class SessionTenant
     }
 
     // Khớp theo mã hoặc đúng tên. Trùng tên thì không đoán.
+    public static async Task<Guid> ResolveStrictNativeOrgAsync(AppDbContext db,string signedTenant,CancellationToken ct)
+    {
+        if(string.IsNullOrWhiteSpace(signedTenant)||signedTenant!=signedTenant.Trim()||Home.Contains(signedTenant,StringComparer.OrdinalIgnoreCase))return Guid.Empty;
+        var id=await FindOrgAsync(db,signedTenant,ct);
+        return id==TenantContext.DefaultOrgId?Guid.Empty:id;
+    }
     private static async Task<Guid> FindOrgAsync(AppDbContext db, string name, CancellationToken ct)
     {
         var isId = Guid.TryParse(name, out var id);
