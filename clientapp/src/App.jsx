@@ -16,7 +16,7 @@ import { CoCertificates, EpcisTimeline, OriginBi } from './pages/CoEpcisBi'
 import CoDetailPage from './pages/CoDetailPage'
 import LotDetailPage from './pages/LotDetailPage'
 import { Products, Glns, Ctes, FtasHs, Orgs, Trace } from './pages/MastersTrace'
-import { RvcSimulatorPage } from './pages/RvcSimulatorPage'
+import { RvcSimulatorPage, originReferenceRoute } from './pages/RvcSimulatorPage'
 import { CoRvcDossierPage } from './pages/CoRvcDossierPage'
 import { CustomsPage } from './pages/CustomsPage'
 
@@ -76,6 +76,9 @@ function matchOriginSub(pathname, to, end) {
 
 function Layout({ orgState, reloadOrgs }) {
   const loc = useLocation()
+  const referenceOwned = originReferenceRoute(loc.pathname, loc.search)
+  const liveReference = () => originReferenceRoute(window.location.pathname, window.location.search)
+  const legacyRoleBooted = useRef(false)
   const nav = useNavigate()
   const [ssoError, setSsoError] = useState(() => {
     try { return new URLSearchParams(window.location.search).get('sso_error') || '' } catch { return '' }
@@ -146,6 +149,7 @@ function Layout({ orgState, reloadOrgs }) {
   }
 
   const syncWorkspaceRole = async (nextRole) => {
+    if (liveReference()) return
     setOriginRole(nextRole)
     await fetch('/api/v1/auth/workspace-session', {
       method: 'POST',
@@ -158,9 +162,19 @@ function Layout({ orgState, reloadOrgs }) {
   }
 
   useEffect(() => {
-    syncWorkspaceRole(originRole)
+    if (!referenceOwned && !liveReference()) {
+      legacyRoleBooted.current = true
+      syncWorkspaceRole(originRole)
+    }
     fetchSession()
   }, [])
+
+  useEffect(() => {
+    if (!referenceOwned && !liveReference() && !legacyRoleBooted.current) {
+      legacyRoleBooted.current = true
+      syncWorkspaceRole(originRole)
+    }
+  }, [referenceOwned])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -187,7 +201,7 @@ function Layout({ orgState, reloadOrgs }) {
   useEffect(() => {
     if (session.authenticated) {
       try { sessionStorage.removeItem('vc_sso_retried') } catch (e) { console.debug('sessionStorage remove failed:', e?.message) }
-      reloadOrgs?.()
+      if (!referenceOwned && !liveReference()) reloadOrgs?.()
       return
     }
     if (isPublicRoute || !session.checked) return
@@ -206,10 +220,11 @@ function Layout({ orgState, reloadOrgs }) {
     } catch (e) {
       console.debug('sessionStorage unavailable:', e?.message)
     }
-  }, [isPublicRoute, session.checked, session.authenticated, ssoError, startSsoLogin])
+  }, [isPublicRoute, session.checked, session.authenticated, ssoError, startSsoLogin, referenceOwned])
 
   const activeMod = useMemo(() => MODULES.find(m => m.match(loc.pathname)) || MODULES[0], [loc.pathname])
   const activeSub = useMemo(() => {
+    if (referenceOwned) return { label: 'Bảng tham chiếu nhập tay' }
     if (loc.pathname.startsWith('/co/')) {
       return { label: loc.pathname === '/co/new' ? 'Lập Hồ sơ C/O mới' : 'Chi tiết Hồ sơ C/O' }
     }
@@ -217,7 +232,7 @@ function Layout({ orgState, reloadOrgs }) {
       return { label: loc.pathname === '/lots/new' ? 'Tạo Lô sản xuất mới' : 'Chi tiết Lô & Phả hệ GS1' }
     }
     return ALL_SUBS.find(s => matchOriginSub(loc.pathname, s.to, s.end)) || activeMod.subs[0]
-  }, [activeMod, loc.pathname])
+  }, [activeMod, loc.pathname, referenceOwned])
 
   const skyGroups = useMemo(() => {
     return MODULES.map(m => ({
@@ -269,17 +284,18 @@ function Layout({ orgState, reloadOrgs }) {
   }, [cmdQ])
 
   const EXPORT_ROUTES = ['/co-rvc', '/lots', '/co-certificates', '/co', '/customs', '/epcis', '/reports', '/products', '/glns', '/ctes', '/masters/ftas', '/masters/products', '/masters/glns', '/masters/ctes']
-  const exportAllowed = !detailExportHeld(loc.pathname) && EXPORT_ROUTES.some(r => loc.pathname === r || loc.pathname.startsWith(`${r}/`))
+  const exportAllowed = !referenceOwned && !detailExportHeld(loc.pathname) && EXPORT_ROUTES.some(r => loc.pathname === r || loc.pathname.startsWith(`${r}/`))
   const canExcel = exportAllowed && !!exportConfig?.onExportExcel
   const canPdf = exportAllowed && !!exportConfig?.onExportPdf
 
   const handleOrgSwitch = async (id) => {
+    if (liveReference()) return
     await api.switchOrg(id)
     window.location.reload()
   }
 
   const handleScreenExport = async (kind) => {
-    if (exportBusy || detailExportHeld(loc.pathname) || !exportAllowed) return
+    if (liveReference() || exportBusy || detailExportHeld(loc.pathname) || !exportAllowed) return
     const handler = kind === 'xlsx' ? exportConfig?.onExportExcel : exportConfig?.onExportPdf
     if (!handler) {
       flash(false, `Màn hình "${activeSub?.label || 'hiện tại'}" chưa sẵn sàng dữ liệu để xuất ${kind.toUpperCase()}.`)
@@ -295,6 +311,8 @@ function Layout({ orgState, reloadOrgs }) {
       setExportBusy('')
     }
   }
+
+  useEffect(() => { if (referenceOwned) { setSessionModalOpen(false); setFlashMsg(null) } }, [referenceOwned])
 
   const ssoAuthority = (session?.ssoAuthority || getSsoAuthority() || '').replace(/\/+$/, '')
   const ssoPortalUrl = session?.ssoPortalUrl || `${ssoAuthority}/portal`
@@ -328,7 +346,7 @@ function Layout({ orgState, reloadOrgs }) {
 
   return (
     <div className="vsky-shell">
-      <VinaRowDetailHost />
+      {!referenceOwned && <VinaRowDetailHost />}
       <VinaSkyTopbar
         brandName="MiniOrigin"
         brandSub="C/O FTA"
@@ -337,12 +355,12 @@ function Layout({ orgState, reloadOrgs }) {
         onBrandClick={() => nav('/')}
         groups={skyGroups}
         onNavigate={(item) => item?.to && nav(item.to)}
-        showAppSwitcher={true}
+        showAppSwitcher={!referenceOwned}
         rightSlot={
           <>
-            <VinaNotifBell />
-            <VinaLanguageSwitcher />
-            {orgState.items?.length > 0 && (
+            {!referenceOwned && <VinaNotifBell />}
+            {!referenceOwned && <VinaLanguageSwitcher />}
+            {!referenceOwned && orgState.items?.length > 0 && (
               <select
                 aria-label="Chuyển tổ chức"
                 className="vc-org-select"
@@ -357,7 +375,7 @@ function Layout({ orgState, reloadOrgs }) {
             </button>
             {session.authenticated ? (
               <>
-                <button type="button" className="vc-top-btn vc-user-btn" onClick={() => setSessionModalOpen(true)}>
+                <button type="button" className="vc-top-btn vc-user-btn" disabled={referenceOwned} onClick={() => setSessionModalOpen(true)}>
                   {session.tenant ? `[${session.tenant}] ` : ''}{session.name || session.email || 'Tài khoản'}
                 </button>
                 <button type="button" className="vc-top-btn" onClick={handleLogout}>
@@ -401,6 +419,7 @@ function Layout({ orgState, reloadOrgs }) {
                 <Icon name="printer" size={14} /> {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
               </button>
             )}
+            {!referenceOwned && <>
             <select
               aria-label="Vai trò phiên làm việc"
               value={originRole}
@@ -418,13 +437,14 @@ function Layout({ orgState, reloadOrgs }) {
             <button type="button" className="btn sm" onClick={() => nav('/lots/new')}>
               <Icon name="plus" size={14} /> Tạo lô mới
             </button>
+            </>}
             <a href={ssoPortalUrl} target="_blank" rel="noreferrer" className="btn ghost sm">
               Cổng App ↗
             </a>
           </div>
         </div>
         <div className="content-body">
-          {flashMsg && (
+          {!referenceOwned && flashMsg && (
             <div className={`flash ${flashMsg.ok ? 'ok' : 'err'}`}>
               <span>{flashMsg.text}</span>
               <button type="button" className="btn xs gray" onClick={() => setFlashMsg(null)}>Đóng</button>
@@ -434,7 +454,7 @@ function Layout({ orgState, reloadOrgs }) {
         </div>
       </main>
 
-      {sessionModalOpen && (
+      {!referenceOwned && sessionModalOpen && (
         <Modal
           title="Tài khoản & Tổ chức (MiniSSO Tập trung)"
           small
@@ -473,7 +493,7 @@ function Layout({ orgState, reloadOrgs }) {
         </Modal>
       )}
 
-      <VinaCopilotDrawer
+      {!referenceOwned && <VinaCopilotDrawer
         key={session?.email || originRole}
         botName="OriginCopilot"
         ssoLoginUrl="/api/auth/sso/login"
@@ -487,7 +507,7 @@ function Layout({ orgState, reloadOrgs }) {
           'Danh sách tờ khai hải quan đang nợ C/O 30 ngày',
           'Tạo hồ sơ C/O nháp Form E (ACFTA) cho lô GAO-ST25-2026-A xuất sang CN'
         ]}
-      />
+      />}
 
       {cmdOpen && (
         <div

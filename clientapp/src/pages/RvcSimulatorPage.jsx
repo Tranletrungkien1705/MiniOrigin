@@ -1,10 +1,140 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, fmtNum, fmtUsd } from '../api'
 import { Icon, Badge, Flash, Field } from '../components/Ui'
 import { useVinaPageExport } from '../vinacore-ui/index.js'
+import './origin-workspace.css'
+
+// Explicit local reference view. The legacy calculator is not mounted here.
+export function originReferenceRoute(pathname, search) {
+  let route
+  try { route = decodeURIComponent(pathname).toLowerCase() } catch { return false }
+  return (route === '/rvc-simulator' || route === '/rvc-simulator/') &&
+    new URLSearchParams(search).getAll('view').includes('reference')
+}
+
+function referenceViewValid(search) {
+  const p = new URLSearchParams(search), view = p.getAll('view'), tab = p.getAll('tab')
+  return view.length === 1 && view[0] === 'reference' &&
+    (tab.length === 0 || (tab.length === 1 && tab[0] === 'mass-balance'))
+}
+
+function blankReference() {
+  return { inputKg: '', outputKg: '', scrapKg: '', currency: '', fob: '', vom: '', vnm: '' }
+}
+
+function referenceNumber(raw) {
+  if (typeof raw !== 'string') return null
+  const value = raw.trim()
+  if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(value)) return null
+  const n = Number(value)
+  return Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER ? n : null
+}
+
+function referenceMath(input) {
+  const blank = v => typeof v === 'string' && !v.trim()
+  const massBlank = ['inputKg', 'outputKg', 'scrapKg'].every(k => blank(input[k]))
+  const amountBlank = ['currency', 'fob', 'vom', 'vnm'].every(k => blank(input[k]))
+  const m = [input.inputKg, input.outputKg, input.scrapKg].map(referenceNumber)
+  const a = [input.fob, input.vom, input.vnm].map(referenceNumber)
+  let mass = null, ratios = null
+  if (m.every(n => n !== null) && m[0] > 0) {
+    const residual = m[0] - m[1] - m[2], yieldPct = m[1] / m[0] * 100
+    if (Number.isFinite(residual) && Number.isFinite(yieldPct)) mass = { residual, yieldPct }
+  }
+  const currencyRaw = typeof input.currency === 'string' ? input.currency.trim() : ''
+  const currency = currencyRaw.toUpperCase()
+  if (/^[A-Za-z]{3}$/.test(currencyRaw) && a.every(n => n !== null) && a[0] > 0) {
+    const down = (a[0] - a[2]) / a[0] * 100, up = a[1] / a[0] * 100
+    if (Number.isFinite(down) && Number.isFinite(up)) ratios = { down, up, currency }
+  }
+  return { mass, ratios, massState: mass ? 'ready' : massBlank ? 'empty' : 'invalid',
+    ratioState: ratios ? 'ready' : amountBlank ? 'empty' : 'invalid' }
+}
 
 export function RvcSimulatorPage() {
+  const loc = useLocation()
+  if (originReferenceRoute(loc.pathname, loc.search))
+    return <MassBalanceReference key={loc.key + loc.pathname + loc.search + loc.hash} valid={referenceViewValid(loc.search)} />
+  return <LegacyRvcSimulatorPage />
+}
+
+function MassBalanceReference({ valid }) {
+  useVinaPageExport(null)
+  const nav = useNavigate()
+  const [draft, setDraft] = useState(blankReference)
+  const [result, setResult] = useState(null)
+  const edit = (key, val) => { setDraft(prev => ({ ...prev, [key]: val })); setResult(null) }
+  const format = n => n.toLocaleString('vi-VN', { maximumFractionDigits: 2 })
+  const numberField = (key, label) => (
+    <div><label htmlFor={'origin-ref-' + key}>{label}</label>
+      <input id={'origin-ref-' + key} inputMode="decimal" value={draft[key]} onChange={e => edit(key, e.target.value)} style={{ width: '100%', minHeight: 44 }} autoComplete="off" />
+    </div>
+  )
+  const legacyPath = '/rvc-simulator?tab=mass-balance'
+  if (!valid) return <section className="origin-workspace" data-no-translate="true" data-testid="origin-mass-reference">
+    <div className="card ow-state"><h1>Chưa xác minh được chế độ tham chiếu</h1>
+      <p>Đường dẫn có chế độ hoặc tab không rõ ràng. Không đọc dữ liệu hay chạy mô phỏng.</p>
+      <button type="button" className="btn" onClick={() => nav(legacyPath + '&view=reference', { replace: true })}>Mở bảng tham chiếu</button>
+    </div>
+  </section>
+  return (
+    <section className="origin-workspace" data-no-translate="true" data-testid="origin-mass-reference">
+      <div className="card">
+        <div className="row" style={{ justifyContent: 'space-between', gap: 12 }}>
+          <div><h1>Bảng cân bằng khối lượng tham chiếu</h1>
+            <p className="muted">Nhập tay số liệu cùng đơn vị khối lượng (kg). Bảng này chỉ tính số học, không kết luận xuất xứ hay điều kiện cấp C/O.</p></div>
+          <button className="btn ghost" type="button" onClick={() => nav(legacyPath)}>Về mô phỏng cũ</button>
+        </div>
+        <div className="ow-hold"><strong>Không gắn với lô hoặc hồ sơ C/O</strong>
+          <p>Không lấy số liệu từ hệ thống, không tự điền, không đổi tiền tệ. Dữ liệu chỉ ở màn hình này; kết quả không dùng làm điều kiện cấp chứng nhận.</p></div>
+        <form onSubmit={e => { e.preventDefault(); setResult(referenceMath(draft)) }}>
+          <h2>Khối lượng đã nhập (kg)</h2>
+          <div className="form-grid">
+            {numberField('inputKg', 'Đầu vào (kg)')}
+            {numberField('outputKg', 'Thành phẩm (kg)')}
+            {numberField('scrapKg', 'Phế phẩm (kg)')}
+          </div>
+          <h2 style={{ marginTop: 20 }}>Tỷ số giá trị tham chiếu (không bắt buộc)</h2>
+          <p className="muted">FOB, VOM và VNM tự khai phải cùng đơn vị tiền tệ. Mã tiền tệ là nhãn do bạn nhập, không kiểm định hoặc quy đổi.</p>
+          <div className="form-grid">
+            <div><label htmlFor="origin-ref-currency">Mã tiền tệ chung</label>
+              <input id="origin-ref-currency" value={draft.currency} onChange={e => edit('currency', e.target.value)} placeholder="Ví dụ USD" maxLength={3} autoComplete="off" style={{ width: '100%', minHeight: 44 }} />
+            </div>
+            {numberField('fob', 'FOB đã nhập')}
+            {numberField('vom', 'VOM đã nhập')}
+            {numberField('vnm', 'VNM đã nhập')}
+          </div>
+          <div className="row" style={{ marginTop: 16, gap: 10 }}>
+            <button className="btn" type="submit" disabled={Object.values(draft).every(v => !v.trim())}>Tính tham chiếu</button>
+            <button className="btn ghost" type="button" onClick={() => { setDraft(blankReference()); setResult(null) }}>Xóa số đã nhập</button>
+          </div>
+        </form>
+      </div>
+      <div className="card" aria-live="polite">
+        <h2>Kết quả số học</h2>
+        {!result ? <p className="muted" role="status">Chưa tính. Hãy nhập số liệu và chọn Tính tham chiếu.</p> : <>
+          <h3>Khối lượng</h3>
+          {result.mass ? <div className="kpi-grid">
+            <div className="kpi"><div className="kpi-label">Chênh lệch đầu vào − thành phẩm − phế phẩm</div><div className="kpi-val" data-testid="mass-residual">{format(result.mass.residual)} kg</div></div>
+            <div className="kpi"><div className="kpi-label">Tỷ lệ thành phẩm / đầu vào</div><div className="kpi-val" data-testid="mass-yield">{format(result.mass.yieldPct)}%</div></div>
+          </div> : <p className="muted" role="status">{result.massState === 'empty' ? 'Chưa nhập nhóm khối lượng.' : 'Chưa tính được nhóm khối lượng: nhập đủ ba số không âm, đầu vào lớn hơn 0.'}</p>}
+          <h3>Tỷ số giá trị</h3>
+          {result.ratios ? <>
+            <p className="muted">Đơn vị chung tự khai: {result.ratios.currency}. Hai tỷ số dưới đây không phải xác nhận RVC pháp lý.</p>
+            <div className="kpi-grid">
+              <div className="kpi"><div className="kpi-label">(FOB − VNM) / FOB × 100</div><div className="kpi-val" data-testid="ratio-down">{format(result.ratios.down)}%</div></div>
+              <div className="kpi"><div className="kpi-label">VOM / FOB × 100</div><div className="kpi-val" data-testid="ratio-up">{format(result.ratios.up)}%</div></div>
+            </div>
+          </> : <p className="muted" role="status">{result.ratioState === 'empty' ? 'Chưa nhập nhóm tỷ số giá trị.' : 'Chưa tính được tỷ số: nhập mã tiền tệ chung và đủ ba số không âm, FOB lớn hơn 0.'}</p>}
+        </>}
+        <p className="muted">Hiển thị tối đa 2 chữ số thập phân. Không có ngưỡng đạt/không đạt, không chuyển sang hồ sơ C/O hay xuất báo cáo từ bảng này.</p>
+      </div>
+    </section>
+  )
+}
+
+function LegacyRvcSimulatorPage() {
   const nav = useNavigate()
   const [sp, setSp] = useSearchParams()
   const initialTab = sp.get('tab')
@@ -251,10 +381,14 @@ export function RvcSimulatorPage() {
             <div className="muted">So sánh ATIGA (Form D), ACFTA (Form E), AKFTA (Form AK), EVFTA (EUR.1) · Build-Down / Build-Up / CTH / De Minimis</div>
           </div>
           <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn ghost sm" onClick={() => nav('/rvc-simulator?tab=mass-balance&view=reference')}>Bảng tham chiếu nhập tay</button>
             <button type="button" className="btn sm" onClick={() => nav('/co-certificates')}><Icon name="cert" size={14} /> Mở Hồ sơ C/O</button>
           </div>
         </div>
 
+        <div className="muted" role="note" style={{ margin: '8px 0 12px' }}>
+          Luồng mô phỏng FTA/C/O cũ: dữ liệu cấu hình, đánh giá điều kiện và bản xuất chưa được kiểm định theo nguồn pháp lý. Không dùng kết quả này làm xác nhận cấp C/O. Bảng tham chiếu nhập tay là chế độ riêng, không tự lấy dữ liệu.
+        </div>
         <div className="tabs">
           <button type="button" className={`tab-btn ${tab === 'multi-fta' ? 'active' : ''}`} onClick={() => setTab('multi-fta')}>
             Đánh giá Đa FTA (ATIGA / ACFTA / AKFTA / EVFTA)
